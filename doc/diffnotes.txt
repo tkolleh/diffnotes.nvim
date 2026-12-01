@@ -9,6 +9,7 @@ CONTENTS                                                        *diffnotes-conte
   4. Note model                            |diffnotes-model|
   5. Export format                         |diffnotes-export|
   6. Commands                              |diffnotes-commands|
+  7. Installation                          |diffnotes-install|
 
 ==============================================================================
 1. Introduction                                               *diffnotes-intro*
@@ -20,8 +21,9 @@ Markdown.
 DiffBandit owns files, buffers, editing, and navigation. diffnotes owns notes,
 their presentation, persistence, and export.
 
-STATUS: pre-release. This document describes the target design; the command
-surface in |diffnotes-commands| is not yet implemented.
+STATUS: in development. The working-tree milestone and commit/range/merge-base
+reviews are implemented and tested; installation and the first release are in
+progress.
 
 ==============================================================================
 2. Requirements                                          *diffnotes-requirements*
@@ -91,11 +93,42 @@ trailing newline.
 ==============================================================================
 6. Commands                                                  *diffnotes-commands*
 
-Not yet implemented. Planned:
+Implemented:
 
-    :DiffNotes open|add|list|jump|export|close|clear
-    :DiffNotes commit|range|merge-base
+    :DiffNotes [open]       open a working-tree diff
+    :DiffNotes add          add a line note at the cursor
+    :'<,'>DiffNotes add     add a range note over the selection
+    :DiffNotes file         add a file note for the active pane
+    :DiffNotes list         pick a note and jump to it
+    :DiffNotes export       copy the review as Markdown
+    :DiffNotes close        close the review without deleting notes
+    :DiffNotes clear        reset the current scope's notes (after confirmation)
+    :DiffNotes commit REV   review a single commit against its parent
+    :DiffNotes range BASE TIP   review an exact tip-to-tip comparison
+    :DiffNotes merge-base BASE [TIP]  review the fork point to TIP
 
-See the project plan for the working-tree milestone.
+Revision scopes are pinned: every ref (branch, tag, or HEAD) is resolved to its
+commit id when the review opens, so a review is a stable snapshot of a specific
+comparison. A root commit (no parent) reviews the entire initial commit.
+
+==============================================================================
+7. Installation                                              *diffnotes-install*
+
+diffnotes.nvim requires DiffBandit (the diff engine) and the `duckdb` CLI on
+PATH. With lazy.nvim:
+
+>lua
+    {
+      'tkolleh/diffnotes.nvim',
+      dependencies = { 'tkolleh/diffbandit.nvim' },
+      config = function()
+        require('diffnotes').setup({})
+      end,
+    }
+<
+
+Notes live under `stdpath('data')/diffnotes/`, keyed by project and scope. Back
+up or move that directory to relocate notes. diffnotes uses distinct commands,
+help tags, and data paths from review.nvim, so the two can coexist.
 
 vim:tw=78:ts=8:noet:ft=help:norl:

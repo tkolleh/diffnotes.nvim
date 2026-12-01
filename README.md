@@ -2,19 +2,18 @@
 
 File, line, and range notes for [DiffBandit](https://github.com/tkolleh/diffbandit.nvim) in Neovim.
 
-> **Status: initial scaffold.** This repository currently contains only project
-> documentation and a license. No plugin code has been published yet; the
-> capabilities below are the target, not something you can install today.
+> **Status: in progress.** The working-tree milestone and commit/range/merge-base
+> reviews are implemented and tested. Release packaging is in progress.
 
-## What it will do
+## What it does
 
-diffnotes.nvim annotates a DiffBandit diff with persistent notes, then lets you
-find and export them:
+diffnotes.nvim annotates a DiffBandit diff with file, line, and range notes,
+then lets you find and export them:
 
 - **File, line, and range notes** anchored to the left (source) or right
   (destination) pane of a diff.
-- **Persistence** scoped to a branch or revision range, stored independently of
-  any other plugin.
+- **Persistence** scoped to a branch or revision range, stored in DuckDB,
+  independently of any other plugin.
 - **List and jump** to a saved note, landing on the same file, pane, and line.
 - **Markdown export** for sharing or pasting into a review.
 
@@ -22,13 +21,22 @@ DiffBandit is the diff engine: it owns files, buffers, editing, and navigation.
 diffnotes.nvim owns notes — their presentation, persistence, and export — and
 does not re-implement diffing.
 
-## Planned first milestone
+## Implemented so far
 
-In a real working-tree diff: write a note on the left side, quit Neovim, reopen,
-choose the note from a list, land on the same file, pane, and line, and export
-the note as Markdown. The right working-tree file remains editable throughout.
+- Note model, target resolution, and deterministic Markdown export (pure, tested).
+- A DiffBandit adapter and worktree attachment: `:DiffNotes open`, then
+  `:DiffNotes add`, `:'<,'>DiffNotes add`, or `:DiffNotes file` to write notes.
+- Notes render as extmarks on the correct pane, independently left and right,
+  and detach cleanly on close, file switch, or tab switch.
+- Durable DuckDB persistence scoped to the branch, with `:DiffNotes clear` as
+  the only explicit reset.
+- `:DiffNotes list` to pick a note and jump to it, and `:DiffNotes export` to
+  copy the review as Markdown.
+- `:DiffNotes commit|range|merge-base` for single-commit, direct-range, and
+  fork-point reviews. Revision scopes are pinned to resolved commits, so a
+  review is a stable snapshot of a specific comparison.
 
-## Requirements (planned)
+## Requirements
 
 - Neovim 0.11+
 - Git
@@ -37,7 +45,21 @@ the note as Markdown. The right working-tree file remains editable throughout.
 
 ## Installation
 
-Not yet available. Installation instructions will ship with the first release.
+Requires DiffBandit and the `duckdb` CLI on `PATH`. With lazy.nvim:
+
+```lua
+{
+  "tkolleh/diffnotes.nvim",
+  dependencies = { "tkolleh/diffbandit.nvim" },
+  config = function()
+    require("diffnotes").setup({})
+  end,
+}
+```
+
+Notes are stored under `stdpath("data")/diffnotes/`, keyed by project and scope.
+diffnotes uses distinct commands, help tags, and data paths from review.nvim, so
+the two plugins can coexist.
 
 ## License
 

@@ -1,0 +1,123 @@
+--- diffnotes.hooks — engine event handlers (attach / refresh / detach).
+
+local diff = require("diffnotes.diff")
+local session = require("diffnotes.session")
+local store = require("diffnotes.store")
+local marks = require("diffnotes.marks")
+local keymaps = require("diffnotes.keymaps")
+local config = require("diffnotes.config")
+local commands = require("diffnotes.commands")
+local scope_mod = require("diffnotes.scope")
+
+local M = {}
+
+--- Build the buffer-local mapping specs for a diff session. The right-hand
+--- sides call the same command handlers as the `:DiffNotes` commands.
+---@return table[]
+local function keymap_specs()
+  local k = config.get().keymaps
+  return {
+    {
+      mode = "n",
+      lhs = k.add,
+      desc = "DiffNotes: add note",
+      rhs = function()
+        commands.add(nil)
+      end,
+    },
+    {
+      mode = "v",
+      lhs = k.add,
+      desc = "DiffNotes: add range note",
+      rhs = function()
+        local s = vim.fn.getpos("'<")
+        local e = vim.fn.getpos("'>")
+        commands.add({ first = s[2], last = e[2] })
+      end,
+    },
+    {
+      mode = "n",
+      lhs = k.file,
+      desc = "DiffNotes: add file note",
+      rhs = function()
+        commands.file()
+      end,
+    },
+  }
+end
+
+local function refresh(tabpage, snapshot)
+  local att = session.get(tabpage)
+  if not att then
+    return
+  end
+  marks.refresh(tabpage, snapshot, store.for_scope(att.storage_scope))
+end
+
+local function detach(tabpage)
+  keymaps.clear(tabpage)
+  marks.clear(tabpage)
+  session.detach(tabpage)
+end
+
+--- Attach to a freshly opened session (kind "diff" only): resolve the scope,
+--- load persisted notes, set up mappings, and render.
+---@param snapshot table engine snapshot
+function M.on_session_open(snapshot)
+  if not snapshot or snapshot.kind ~= "diff" then
+    return
+  end
+  local tabpage = snapshot.tabpage
+  -- A commit/range/merge-base command stages the scope before opening; otherwise
+  -- resolve the worktree scope from the snapshot's git root.
+  local scope = session.take_pending_scope()
+  if scope == nil then
+    scope = scope_mod.resolve(snapshot.git_root)
+    if scope == nil then
+      -- Not a resolvable git scope: fall back to a filename-safe project identity.
+      scope = { key = scope_mod.project_id(snapshot.git_root or "unknown"), label = nil }
+    end
+  end
+  session.capture(tabpage, snapshot, scope)
+  local att = session.get(tabpage)
+  local loaded, lerr = store.load(att.storage_scope)
+  if loaded == nil then
+    vim.notify("diffnotes: " .. (lerr or "failed to load notes"), vim.log.levels.ERROR)
+  end
+  keymaps.setup(tabpage, snapshot, keymap_specs())
+  refresh(tabpage, snapshot)
+end
+
+--- Re-read the session's buffers and re-render after a file change.
+---@param data table ({ tabpage, ... })
+function M.on_file_changed(data)
+  if not data then
+    return
+  end
+  local snapshot = diff.get_session(data.tabpage)
+  if not snapshot or snapshot.kind ~= "diff" then
+    return
+  end
+  keymaps.setup(data.tabpage, snapshot, keymap_specs())
+  refresh(data.tabpage, snapshot)
+end
+
+--- Detach when the engine closes the session.
+---@param data table ({ tabpage, ... })
+function M.on_session_close(data)
+  if not data then
+    return
+  end
+  detach(data.tabpage)
+end
+
+--- Fallback for tab close: detach any attachment whose tab no longer exists.
+function M.on_tab_closed()
+  for _, tabpage in ipairs(session.attached_tabs()) do
+    if not vim.api.nvim_tabpage_is_valid(tabpage) then
+      detach(tabpage)
+    end
+  end
+end
+
+return M

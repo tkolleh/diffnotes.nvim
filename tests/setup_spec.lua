@@ -1,21 +1,35 @@
 describe("diffnotes setup", function()
+  local function group_count()
+    local ok, list = pcall(vim.api.nvim_get_autocmds, { group = "DiffNotes" })
+    if not ok then
+      return 0
+    end
+    return vim.tbl_count(list)
+  end
+
   it("loads as a table exposing setup()", function()
     local mod = require("diffnotes")
     assert.are.same("function", type(mod.setup))
   end)
 
-  it("setup() twice registers no mappings or autocmds", function()
-    local before_au = vim.tbl_count(vim.api.nvim_get_autocmds({}))
-    local before_map = vim.tbl_count(vim.api.nvim_buf_get_keymap(0, "n"))
+  it("registers no autocmds until setup()", function()
+    assert.are.same(0, group_count())
+  end)
 
+  it("setup() is idempotent (no duplicate autocmds)", function()
     local mod = require("diffnotes")
-    assert.are.same(mod, mod.setup({}))
     mod.setup({})
+    local once = group_count()
+    assert.is_true(once > 0)
 
-    local after_au = vim.tbl_count(vim.api.nvim_get_autocmds({}))
-    local after_map = vim.tbl_count(vim.api.nvim_buf_get_keymap(0, "n"))
+    mod.setup({})
+    assert.are.same(once, group_count())
+  end)
 
-    assert.are.same(before_au, after_au)
-    assert.are.same(before_map, after_map)
+  it("defines the DiffNotesMark highlight group", function()
+    require("diffnotes").setup({})
+    local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = "DiffNotesMark", link = false })
+    assert.is_true(ok)
+    assert.is_not_nil(hl)
   end)
 end)
