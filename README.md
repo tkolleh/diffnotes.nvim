@@ -13,8 +13,8 @@ then lets you find and export them:
 
 - **File, line, and range notes** anchored to the left (source) or right
   (destination) pane of a diff.
-- **Persistence** scoped to a branch or revision range, stored independently of
-  any other plugin (not yet wired — in-memory today).
+- **Persistence** scoped to a branch or revision range, stored in DuckDB,
+  independently of any other plugin.
 - **List and jump** to a saved note, landing on the same file, pane, and line
   (planned).
 - **Markdown export** for sharing or pasting into a review (pure renderer done;
@@ -31,6 +31,8 @@ does not re-implement diffing.
   `:DiffNotes add`, `:'<,'>DiffNotes add`, or `:DiffNotes file` to write notes.
 - Notes render as extmarks on the correct pane, independently left and right,
   and detach cleanly on close, file switch, or tab switch.
+- Durable DuckDB persistence scoped to the branch, with `:DiffNotes clear` as
+  the only explicit reset.
 
 ## Requirements
 
