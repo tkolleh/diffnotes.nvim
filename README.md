@@ -2,33 +2,37 @@
 
 File, line, and range notes for [DiffBandit](https://github.com/tkolleh/diffbandit.nvim) in Neovim.
 
-> **Status: initial scaffold.** This repository currently contains only project
-> documentation and a license. No plugin code has been published yet; the
-> capabilities below are the target, not something you can install today.
+> **Status: in progress.** Working-tree notes against a real DiffBandit session
+> are implemented and tested. Durable DuckDB persistence and list/jump/export
+> are still to come.
 
-## What it will do
+## What it does
 
-diffnotes.nvim annotates a DiffBandit diff with persistent notes, then lets you
-find and export them:
+diffnotes.nvim annotates a DiffBandit diff with file, line, and range notes,
+then lets you find and export them:
 
 - **File, line, and range notes** anchored to the left (source) or right
   (destination) pane of a diff.
 - **Persistence** scoped to a branch or revision range, stored independently of
-  any other plugin.
-- **List and jump** to a saved note, landing on the same file, pane, and line.
-- **Markdown export** for sharing or pasting into a review.
+  any other plugin (not yet wired — in-memory today).
+- **List and jump** to a saved note, landing on the same file, pane, and line
+  (planned).
+- **Markdown export** for sharing or pasting into a review (pure renderer done;
+  command surface planned).
 
 DiffBandit is the diff engine: it owns files, buffers, editing, and navigation.
 diffnotes.nvim owns notes — their presentation, persistence, and export — and
 does not re-implement diffing.
 
-## Planned first milestone
+## Implemented so far
 
-In a real working-tree diff: write a note on the left side, quit Neovim, reopen,
-choose the note from a list, land on the same file, pane, and line, and export
-the note as Markdown. The right working-tree file remains editable throughout.
+- Note model, target resolution, and deterministic Markdown export (pure, tested).
+- A DiffBandit adapter and worktree attachment: `:DiffNotes open`, then
+  `:DiffNotes add`, `:'<,'>DiffNotes add`, or `:DiffNotes file` to write notes.
+- Notes render as extmarks on the correct pane, independently left and right,
+  and detach cleanly on close, file switch, or tab switch.
 
-## Requirements (planned)
+## Requirements
 
 - Neovim 0.11+
 - Git

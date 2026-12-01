@@ -1,0 +1,102 @@
+-- live_workflow.lua — live integration: real DiffBandit + diffnotes, headless.
+--
+--   DIFFBANDIT_DIR=/path/to/diffbandit.nvim nvim --headless -u NONE -i NONE \
+--     -l tests/live_workflow.lua
+
+local diffbandit_dir = os.getenv("DIFFBANDIT_DIR")
+if not diffbandit_dir then
+  error("DIFFBANDIT_DIR is required")
+end
+
+local repo_root = vim.fn.getcwd()
+vim.opt.rtp:prepend(repo_root)
+vim.opt.rtp:prepend(diffbandit_dir)
+
+local failed = 0
+local function ok(cond, msg)
+  if cond then
+    print("  ok  " .. msg)
+  else
+    failed = failed + 1
+    print("FAIL  " .. msg)
+  end
+end
+
+-- 1. Fixture: a temp git repo with two modified files (working-tree diff).
+local tmp = vim.fn.tempname()
+vim.fn.mkdir(tmp, "p")
+local function sh(cmd)
+  vim.fn.system(cmd)
+end
+local function write(path, lines)
+  local f = io.open(tmp .. "/" .. path, "w")
+  f:write(table.concat(lines, "\n") .. "\n")
+  f:close()
+end
+write("a.txt", { "a1", "a2", "a3" })
+write("b.txt", { "b1", "b2", "b3" })
+sh(string.format("git -C %s init -q", tmp))
+sh(string.format("git -C %s add .", tmp))
+sh(string.format("git -C %s -c user.email=t@t -c user.name=t commit -q -m init", tmp))
+write("a.txt", { "a1", "A2 changed", "a3" })
+write("b.txt", { "b1", "B2 changed", "b3" })
+vim.fn.chdir(tmp)
+
+-- 2. Setup diffnotes and open a worktree diff through the adapter.
+require("diffnotes").setup({})
+local diff = require("diffnotes.diff")
+local notes = require("diffnotes.notes")
+local session = require("diffnotes.session")
+local store = require("diffnotes.store")
+local marks = require("diffnotes.marks")
+
+local _, oerr = diff.open_worktree()
+ok(oerr == nil, "open_worktree succeeds: " .. tostring(oerr))
+
+local tab = vim.api.nvim_get_current_tabpage()
+local snap = diff.get_session(tab)
+ok(snap ~= nil, "engine snapshot exists")
+ok(snap and snap.kind == "diff", "session kind is diff")
+ok(snap and vim.api.nvim_buf_is_valid(snap.left_buf), "left_buf is valid")
+ok(snap and vim.api.nvim_buf_is_valid(snap.right_buf), "right_buf is valid")
+ok(session.get(tab) ~= nil, "diffnotes attached")
+local scope = session.get(tab).storage_scope
+local ns = marks.namespace()
+
+-- 3. Add a left note.
+vim.api.nvim_set_current_buf(snap.left_buf)
+vim.api.nvim_win_set_cursor(0, { 2, 0 })
+local left, lerr = notes.add(tab, "left note", { author = "tester" })
+ok(left ~= nil, "left note added: " .. tostring(lerr))
+ok(left and left.target.side == "left", "left note side is left")
+ok(#vim.api.nvim_buf_get_extmarks(snap.left_buf, ns, 0, -1, {}) == 1, "left mark on left pane")
+ok(#vim.api.nvim_buf_get_extmarks(snap.right_buf, ns, 0, -1, {}) == 0, "no mark on right pane")
+
+-- 4. Add a right note (renders independently on the right pane).
+vim.api.nvim_set_current_buf(snap.right_buf)
+vim.api.nvim_win_set_cursor(0, { 2, 0 })
+local right, rerr = notes.add(tab, "right note", { author = "tester" })
+ok(right ~= nil, "right note added: " .. tostring(rerr))
+ok(right and right.target.side == "right", "right note side is right")
+ok(#vim.api.nvim_buf_get_extmarks(snap.left_buf, ns, 0, -1, {}) == 1, "left mark still present")
+ok(#vim.api.nvim_buf_get_extmarks(snap.right_buf, ns, 0, -1, {}) == 1, "right mark on right pane")
+
+-- 5. Adding from a non-diff-pane buffer is rejected.
+local scratch = vim.api.nvim_create_buf(false, true)
+vim.api.nvim_set_current_buf(scratch)
+local bad, berr = notes.add(tab, "nope", { author = "tester" })
+ok(bad == nil and berr == "not on a diff pane", "panel/gutter add rejected: " .. tostring(berr))
+
+-- 6. Switching files keeps notes and does not leak marks onto the other file.
+local jumped = diff.jump_to_file(tab, "b.txt")
+ok(jumped == true, "jump to b.txt succeeds")
+ok(store.count(scope) == 2, "notes survive file switch")
+local snap2 = diff.get_session(tab)
+ok(snap2 and snap2.left_relpath == "b.txt", "session now shows b.txt")
+ok(#vim.api.nvim_buf_get_extmarks(snap2.left_buf, ns, 0, -1, {}) == 0, "no leaked left mark on b.txt")
+ok(#vim.api.nvim_buf_get_extmarks(snap2.right_buf, ns, 0, -1, {}) == 0, "no leaked right mark on b.txt")
+
+if failed > 0 then
+  error("live workflow failed: " .. failed .. " check(s)")
+end
+print("LIVE WORKFLOW PASS")
