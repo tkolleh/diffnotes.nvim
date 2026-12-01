@@ -23,11 +23,29 @@ vim.api.nvim_create_user_command("DiffNotes", function(args)
     commands.export()
   elseif sub == "close" then
     commands.close()
+  elseif sub == "commit" then
+    if not args.fargs[2] then
+      vim.notify("diffnotes: commit requires a revision", vim.log.levels.ERROR)
+    else
+      commands.commit(args.fargs[2])
+    end
+  elseif sub == "range" then
+    if not args.fargs[2] or not args.fargs[3] then
+      vim.notify("diffnotes: range requires BASE and TIP", vim.log.levels.ERROR)
+    else
+      commands.range(args.fargs[2], args.fargs[3])
+    end
+  elseif sub == "merge-base" then
+    if not args.fargs[2] then
+      vim.notify("diffnotes: merge-base requires BASE", vim.log.levels.ERROR)
+    else
+      commands.merge_base(args.fargs[2], args.fargs[3] or "HEAD")
+    end
   else
     vim.notify("diffnotes: unknown subcommand: " .. tostring(sub), vim.log.levels.ERROR)
   end
 end, {
-  nargs = "?",
+  nargs = "*",
   range = true,
   desc = "DiffNotes: file, line, and range notes for DiffBandit",
 })

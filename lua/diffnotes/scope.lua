@@ -61,4 +61,98 @@ function M.resolve(git_root)
   return { key = M.project_id(git_root) .. "-" .. M.encode(branch), label = branch }
 end
 
+--- Resolve a git ref to its short commit id (pinning it: a branch or HEAD is
+--- frozen to the commit it names at call time).
+---@param git_root string
+---@param ref string
+---@return string|nil short commit id
+---@return string|nil error
+function M.resolve_ref(git_root, ref)
+  local out = vim.fn.system({ "git", "-C", git_root, "rev-parse", "--short", ref })
+  if vim.v.shell_error ~= 0 then
+    return nil, "invalid revision: " .. ref
+  end
+  local sha = trim_newline(out)
+  if sha == "" then
+    return nil, "invalid revision: " .. ref
+  end
+  return sha
+end
+
+--- Resolve the git root of a working directory.
+---@param cwd string
+---@return string|nil git root
+---@return string|nil error
+function M.git_root(cwd)
+  local out = vim.fn.system({ "git", "-C", cwd, "rev-parse", "--show-toplevel" })
+  if vim.v.shell_error ~= 0 then
+    return nil, "not a git repository"
+  end
+  local root = trim_newline(out)
+  if root == "" then
+    return nil, "not a git repository"
+  end
+  return root
+end
+
+--- Scope for a single-commit review, pinned to the commit id.
+---@param git_root string
+---@param rev string
+---@return table|nil scope
+---@return string|nil error
+function M.for_commit(git_root, rev)
+  local sha, err = M.resolve_ref(git_root, rev)
+  if not sha then
+    return nil, err
+  end
+  return { key = M.project_id(git_root) .. "-commit-" .. sha, label = rev }
+end
+
+--- Scope for a direct (tip-to-tip) range, pinned to both endpoints.
+---@param git_root string
+---@param base string
+---@param tip string
+---@return table|nil scope
+---@return string|nil error
+function M.for_range(git_root, base, tip)
+  local bsha, err = M.resolve_ref(git_root, base)
+  if not bsha then
+    return nil, err
+  end
+  local tsha, terr = M.resolve_ref(git_root, tip)
+  if not tsha then
+    return nil, terr
+  end
+  return {
+    key = M.project_id(git_root) .. "-range-" .. bsha .. "-" .. tsha,
+    label = base .. ".." .. tip,
+  }
+end
+
+--- Scope for a merge-base review, pinned to both endpoints and the mode.
+--- Verifies a common ancestor exists so the error is clear before opening.
+---@param git_root string
+---@param base string
+---@param tip string
+---@return table|nil scope
+---@return string|nil error
+function M.for_merge_base(git_root, base, tip)
+  local bsha, err = M.resolve_ref(git_root, base)
+  if not bsha then
+    return nil, err
+  end
+  local tsha, terr = M.resolve_ref(git_root, tip)
+  if not tsha then
+    return nil, terr
+  end
+  local mb = vim.fn.system({ "git", "-C", git_root, "merge-base", base, tip })
+  if vim.v.shell_error ~= 0 then
+    return nil, "no common ancestor for " .. base .. " and " .. tip
+  end
+  return {
+    key = M.project_id(git_root) .. "-mergebase-" .. bsha .. "-" .. tsha,
+    label = base .. "..." .. tip,
+  }
+end
+
 return M

@@ -8,6 +8,7 @@
 local M = {}
 
 local attachments = {} -- tabpage -> attachment record
+local pending_scope = nil -- scope staged before a review opens (consumed by the next SessionOpen)
 
 --- Capture (or re-capture) the attachment for a tabpage from an engine snapshot
 --- and an optional resolved scope. Re-capturing bumps the generation so stale
@@ -73,9 +74,26 @@ function M.attached_tabs()
   return tabs
 end
 
---- Remove every attachment (tests).
+--- Stage a scope for the next review that opens. Consumed by the SessionOpen
+--- handler so commit/range/merge-base reviews capture the right scope (the
+--- engine opens sessions in a new tab, so the scope is not tab-addressed).
+---@param scope table ({ key, label })
+function M.set_pending_scope(scope)
+  pending_scope = scope
+end
+
+--- Take and clear the staged scope, or nil.
+---@return table|nil
+function M.take_pending_scope()
+  local scope = pending_scope
+  pending_scope = nil
+  return scope
+end
+
+--- Remove every attachment and pending scope (tests).
 function M.reset()
   attachments = {}
+  pending_scope = nil
 end
 
 return M

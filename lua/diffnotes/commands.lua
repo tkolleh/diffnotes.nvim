@@ -7,6 +7,7 @@ local diff = require("diffnotes.diff")
 local notes = require("diffnotes.notes")
 local session = require("diffnotes.session")
 local store = require("diffnotes.store")
+local scope_mod = require("diffnotes.scope")
 
 local M = {}
 
@@ -125,6 +126,56 @@ function M.close()
   if not ok then
     vim.notify("diffnotes: no active review", vim.log.levels.ERROR)
   end
+end
+
+--- Shared revision-review opener: resolve the scope before opening so the
+--- SessionOpen handler captures the right (revision) scope, not the branch.
+---@param resolve_scope fun(root: string): table|nil, string|nil
+---@param open_review fun(): table|nil, string|nil
+local function open_revision(resolve_scope, open_review)
+  if not diff.available() then
+    vim.notify("diffnotes: DiffBandit is not installed", vim.log.levels.ERROR)
+    return
+  end
+  local root, rerr = scope_mod.git_root(vim.fn.getcwd())
+  if not root then
+    vim.notify("diffnotes: " .. (rerr or "not a git repository"), vim.log.levels.ERROR)
+    return
+  end
+  local scope, serr = resolve_scope(root)
+  if not scope then
+    vim.notify("diffnotes: " .. (serr or "invalid revision"), vim.log.levels.ERROR)
+    return
+  end
+  session.set_pending_scope(scope)
+  local _, err = open_review()
+  if err then
+    session.take_pending_scope() -- clear the staged scope if no session opened
+    vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
+  end
+end
+
+--- Open a single-commit review (rev vs its parent).
+---@param rev string
+function M.commit(rev)
+  open_revision(function(root) return scope_mod.for_commit(root, rev) end,
+    function() return diff.open_commit(rev) end)
+end
+
+--- Open a direct (tip-to-tip) range review.
+---@param base string
+---@param tip string
+function M.range(base, tip)
+  open_revision(function(root) return scope_mod.for_range(root, base, tip) end,
+    function() return diff.open_range(base, tip) end)
+end
+
+--- Open a merge-base range review (fork-point to tip).
+---@param base string
+---@param tip string
+function M.merge_base(base, tip)
+  open_revision(function(root) return scope_mod.for_merge_base(root, base, tip) end,
+    function() return diff.open_merge_base(base, tip) end)
 end
 
 return M

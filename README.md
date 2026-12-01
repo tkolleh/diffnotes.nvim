@@ -2,9 +2,8 @@
 
 File, line, and range notes for [DiffBandit](https://github.com/tkolleh/diffbandit.nvim) in Neovim.
 
-> **Status: in progress.** The working-tree milestone is implemented and tested:
-> write a note, quit, reopen, list, jump to it, and export it as Markdown.
-> Commit/range/merge-base reviews and release packaging are still to come.
+> **Status: in progress.** The working-tree milestone and commit/range/merge-base
+> reviews are implemented and tested. Release packaging is in progress.
 
 ## What it does
 
@@ -33,6 +32,9 @@ does not re-implement diffing.
   the only explicit reset.
 - `:DiffNotes list` to pick a note and jump to it, and `:DiffNotes export` to
   copy the review as Markdown.
+- `:DiffNotes commit|range|merge-base` for single-commit, direct-range, and
+  fork-point reviews. Revision scopes are pinned to resolved commits, so a
+  review is a stable snapshot of a specific comparison.
 
 ## Requirements
 
@@ -43,7 +45,21 @@ does not re-implement diffing.
 
 ## Installation
 
-Not yet available. Installation instructions will ship with the first release.
+Requires DiffBandit and the `duckdb` CLI on `PATH`. With lazy.nvim:
+
+```lua
+{
+  "tkolleh/diffnotes.nvim",
+  dependencies = { "tkolleh/diffbandit.nvim" },
+  config = function()
+    require("diffnotes").setup({})
+  end,
+}
+```
+
+Notes are stored under `stdpath("data")/diffnotes/`, keyed by project and scope.
+diffnotes uses distinct commands, help tags, and data paths from review.nvim, so
+the two plugins can coexist.
 
 ## License
 

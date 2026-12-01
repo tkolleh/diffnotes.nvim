@@ -145,6 +145,44 @@ function M.jump_to_file(tabpage, path)
   return eng.goto_file(tabpage, path)
 end
 
+--- Open a single-commit review (rev vs its parent). Propagates return values.
+---@param rev string
+---@return table|nil session
+---@return string|nil err
+function M.open_commit(rev)
+  local eng = engine()
+  if not eng then
+    return nil, "diffbandit is not installed"
+  end
+  return eng.git_commit(rev)
+end
+
+--- Open a direct (tip-to-tip) range review.
+---@param base string
+---@param tip string
+---@return table|nil session
+---@return string|nil err
+function M.open_range(base, tip)
+  local eng = engine()
+  if not eng then
+    return nil, "diffbandit is not installed"
+  end
+  return eng.git_compare(base, tip, { direct = true })
+end
+
+--- Open a merge-base range review (fork-point to tip).
+---@param base string
+---@param tip string
+---@return table|nil session
+---@return string|nil err
+function M.open_merge_base(base, tip)
+  local eng = engine()
+  if not eng then
+    return nil, "diffbandit is not installed"
+  end
+  return eng.git_compare(base, tip)
+end
+
 --- Close the DiffBandit view in the current tab. Returns the engine's result.
 ---@return boolean|nil
 ---@return string|nil

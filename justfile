@@ -9,3 +9,6 @@ live:
 
 restart:
     nvim --headless -u NONE -i NONE -l tests/restart_workflow.lua
+
+revisions:
+    DIFFBANDIT_DIR="${DIFFBANDIT_DIR:-$HOME/ws/diffbandit.nvim}" nvim --headless -u NONE -i NONE -l tests/live_revisions.lua

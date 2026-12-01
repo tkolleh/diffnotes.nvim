@@ -68,10 +68,15 @@ function M.on_session_open(snapshot)
     return
   end
   local tabpage = snapshot.tabpage
-  local scope = scope_mod.resolve(snapshot.git_root)
+  -- A commit/range/merge-base command stages the scope before opening; otherwise
+  -- resolve the worktree scope from the snapshot's git root.
+  local scope = session.take_pending_scope()
   if scope == nil then
-    -- Not a resolvable git scope: fall back to a filename-safe project identity.
-    scope = { key = scope_mod.project_id(snapshot.git_root or "unknown"), label = nil }
+    scope = scope_mod.resolve(snapshot.git_root)
+    if scope == nil then
+      -- Not a resolvable git scope: fall back to a filename-safe project identity.
+      scope = { key = scope_mod.project_id(snapshot.git_root or "unknown"), label = nil }
+    end
   end
   session.capture(tabpage, snapshot, scope)
   local att = session.get(tabpage)

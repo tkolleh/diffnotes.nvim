@@ -32,6 +32,22 @@ describe("diffnotes.diff", function()
       return fake.goto_file_result
     end
 
+    fake.git_commit_args = nil
+    fake.git_commit_result = nil
+    fake.git_commit_err = nil
+    fake.git_commit = function(rev)
+      fake.git_commit_args = rev
+      return fake.git_commit_result, fake.git_commit_err
+    end
+
+    fake.git_compare_args = nil
+    fake.git_compare_result = nil
+    fake.git_compare_err = nil
+    fake.git_compare = function(base, tip, opts)
+      fake.git_compare_args = { base = base, tip = tip, opts = opts }
+      return fake.git_compare_result, fake.git_compare_err
+    end
+
     package.loaded["diffbandit"] = fake
     diff = require("diffnotes.diff")
   end)
@@ -206,6 +222,29 @@ describe("diffnotes.diff", function()
         close = "DiffBanditSessionClose",
         file_changed = "DiffBanditFileChanged",
       }, diff.EVENTS())
+    end)
+  end)
+
+  describe("revision openers", function()
+    it("open_commit calls git_commit(rev)", function()
+      fake.git_commit_result = { id = "s" }
+      local got = diff.open_commit("abc123")
+      assert.are.same(fake.git_commit_result, got)
+      assert.are.same("abc123", fake.git_commit_args)
+    end)
+
+    it("open_range calls git_compare(base, tip, { direct = true })", function()
+      fake.git_compare_result = { id = "s" }
+      local got = diff.open_range("a", "b")
+      assert.are.same(fake.git_compare_result, got)
+      assert.are.same({ base = "a", tip = "b", opts = { direct = true } }, fake.git_compare_args)
+    end)
+
+    it("open_merge_base calls git_compare(base, tip) without direct", function()
+      fake.git_compare_result = { id = "s" }
+      local got = diff.open_merge_base("a", "b")
+      assert.are.same(fake.git_compare_result, got)
+      assert.are.same({ base = "a", tip = "b", opts = nil }, fake.git_compare_args)
     end)
   end)
 
