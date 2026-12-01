@@ -1,0 +1,101 @@
+*diffnotes.txt*     File, line, and range notes for DiffBandit in Neovim    *diffnotes*
+
+==============================================================================
+CONTENTS                                                        *diffnotes-contents*
+
+  1. Introduction                          |diffnotes-intro|
+  2. Requirements                          |diffnotes-requirements|
+  3. Setup                                 |diffnotes.setup()|
+  4. Note model                            |diffnotes-model|
+  5. Export format                         |diffnotes-export|
+  6. Commands                              |diffnotes-commands|
+
+==============================================================================
+1. Introduction                                               *diffnotes-intro*
+
+diffnotes.nvim adds file, line, and range notes to a DiffBandit diff and
+persists them, then supports listing, jumping to, and exporting those notes as
+Markdown.
+
+DiffBandit owns files, buffers, editing, and navigation. diffnotes owns notes,
+their presentation, persistence, and export.
+
+STATUS: pre-release. This document describes the target design; the command
+surface in |diffnotes-commands| is not yet implemented.
+
+==============================================================================
+2. Requirements                                          *diffnotes-requirements*
+
+- Neovim 0.11+
+- Git
+- `duckdb` on PATH
+- DiffBandit
+
+==============================================================================
+3. Setup                                                     *diffnotes.setup()*
+
+>lua
+    require('diffnotes').setup({})
+<
+
+Loading the module is quiet: it registers no mappings, starts no timers, reads
+no database, and opens no tab. `setup()` is idempotent; a repeated call must
+not duplicate mappings or autocmds.
+
+==============================================================================
+4. Note model                                                    *diffnotes-model*
+
+A note is:
+
+>lua
+    {
+      id     = "…",   -- stable note id
+      author = "…",   -- string
+      text   = "…",   -- string, may be multi-line
+      target = { … }, -- see below
+    }
+<
+
+A target is one of:
+
+>lua
+    { kind = "file",  path = "lua/foo.lua" }
+    { kind = "line",  path = "lua/foo.lua", side = "left", line = 9 }
+    { kind = "range", path = "lua/foo.lua", side = "right", first = 4, last = 9 }
+<
+
+`side` is `"left"` (source/original pane) or `"right"` (destination/modified
+pane). A file target has no side or line. A line or range target must have a
+side and positive one-based bounds. Reversed range bounds are normalized once
+(`first` <= `last`); there is no "no line" sentinel value.
+
+==============================================================================
+5. Export format                                                *diffnotes-export*
+
+`diffnotes.export(notes)` produces deterministic Markdown. Notes are grouped by
+path and sorted by path (ascending), then side (file, left, right), then
+position, then id (the stable tie-breaker):
+
+    # Diff notes
+
+    ## <path>
+
+    - **<label>** (<author>)
+      <text line 1>
+      <text line 2>
+
+`<label>` is `file`, `<side> line <n>`, or `<side> range <first>-<last>`.
+Multi-line text is indented two spaces under the bullet. Output ends with one
+trailing newline.
+
+==============================================================================
+6. Commands                                                  *diffnotes-commands*
+
+Not yet implemented. Planned:
+
+    :DiffNotes open|add|list|jump|export|close|clear
+    :DiffNotes commit|range|merge-base
+
+See the project plan for the working-tree milestone.
+
+vim:tw=78:ts=8:noet:ft=help:norl:
