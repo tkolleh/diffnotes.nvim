@@ -5,6 +5,8 @@
 
 local diff = require("diffnotes.diff")
 local notes = require("diffnotes.notes")
+local session = require("diffnotes.session")
+local store = require("diffnotes.store")
 
 local M = {}
 
@@ -45,6 +47,24 @@ end
 --- Add a file note.
 function M.file()
   prompt_add({ file = true })
+end
+
+--- Clear (reset) the current scope's notes after confirmation. Default No.
+function M.clear()
+  local att = session.get(current_tab())
+  if not att then
+    vim.notify("diffnotes: no active review", vim.log.levels.ERROR)
+    return
+  end
+  local label = att.scope_label or att.storage_scope
+  local choice = vim.fn.confirm("Clear diffnotes for " .. label .. "?", "&No\n&Yes", 1)
+  if choice ~= 2 then
+    return
+  end
+  local ok, err = store.clear_scope(att.storage_scope)
+  if not ok then
+    vim.notify("diffnotes: " .. (err or "clear failed"), vim.log.levels.ERROR)
+  end
 end
 
 return M

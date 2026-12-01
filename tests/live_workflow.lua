@@ -12,6 +12,9 @@ local repo_root = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo_root)
 vim.opt.rtp:prepend(diffbandit_dir)
 
+-- Isolate persistence from the real data dir.
+vim.env.DIFFNOTES_DATA_DIR = vim.fn.tempname()
+
 local failed = 0
 local function ok(cond, msg)
   if cond then
@@ -37,7 +40,7 @@ write("a.txt", { "a1", "a2", "a3" })
 write("b.txt", { "b1", "b2", "b3" })
 sh(string.format("git -C %s init -q", tmp))
 sh(string.format("git -C %s add .", tmp))
-sh(string.format("git -C %s -c user.email=t@t -c user.name=t commit -q -m init", tmp))
+sh(string.format("git -C %s -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q -m init", tmp))
 write("a.txt", { "a1", "A2 changed", "a3" })
 write("b.txt", { "b1", "B2 changed", "b3" })
 vim.fn.chdir(tmp)

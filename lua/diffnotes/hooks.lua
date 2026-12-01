@@ -7,6 +7,7 @@ local marks = require("diffnotes.marks")
 local keymaps = require("diffnotes.keymaps")
 local config = require("diffnotes.config")
 local commands = require("diffnotes.commands")
+local scope_mod = require("diffnotes.scope")
 
 local M = {}
 
@@ -59,14 +60,25 @@ local function detach(tabpage)
   session.detach(tabpage)
 end
 
---- Attach to a freshly opened session (kind "diff" only).
+--- Attach to a freshly opened session (kind "diff" only): resolve the scope,
+--- load persisted notes, set up mappings, and render.
 ---@param snapshot table engine snapshot
 function M.on_session_open(snapshot)
   if not snapshot or snapshot.kind ~= "diff" then
     return
   end
   local tabpage = snapshot.tabpage
-  session.capture(tabpage, snapshot)
+  local scope = scope_mod.resolve(snapshot.git_root)
+  if scope == nil then
+    -- Not a resolvable git scope: fall back to a filename-safe project identity.
+    scope = { key = scope_mod.project_id(snapshot.git_root or "unknown"), label = nil }
+  end
+  session.capture(tabpage, snapshot, scope)
+  local att = session.get(tabpage)
+  local loaded, lerr = store.load(att.storage_scope)
+  if loaded == nil then
+    vim.notify("diffnotes: " .. (lerr or "failed to load notes"), vim.log.levels.ERROR)
+  end
   keymaps.setup(tabpage, snapshot, keymap_specs())
   refresh(tabpage, snapshot)
 end

@@ -1,0 +1,101 @@
+local scope = require("diffnotes.scope")
+
+local function temp_dir()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  return dir
+end
+
+--- Run `git -C <dir> ...` and return output and shell_error.
+---@param dir string
+---@param ... string
+---@return string out
+---@return number shell_error
+local function git(dir, ...)
+  local args = { "git", "-C", dir }
+  for _, a in ipairs({ ... }) do
+    args[#args + 1] = a
+  end
+  local out = vim.fn.system(args)
+  return out, vim.v.shell_error
+end
+
+--- Initialize an empty git repo with a single empty commit on branch `branch`.
+---@param dir string
+---@param branch string
+local function init_repo(dir, branch)
+  git(dir, "init", "-q")
+  git(dir, "-c", "commit.gpgsign=false", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+  if branch ~= nil then
+    git(dir, "checkout", "-q", "-b", branch)
+  end
+end
+
+describe("diffnotes.scope", function()
+  describe("encode", function()
+    it("encodes a slash to %2F", function()
+      assert.are.same("feature%2Fa", scope.encode("feature/a"))
+    end)
+
+    it("leaves alphanumerics, dot, underscore, and hyphen unchanged", function()
+      assert.are.same("Abc.123_xyz-9", scope.encode("Abc.123_xyz-9"))
+    end)
+
+    it("distinguishes 'feature/a' from 'feature_a'", function()
+      assert.are_not.same(scope.encode("feature/a"), scope.encode("feature_a"))
+    end)
+
+    it("uses uppercase hex and encodes a space", function()
+      assert.are.same("a%20b", scope.encode("a b"))
+    end)
+  end)
+
+  describe("project_id", function()
+    it("is 12 stable lowercase hex chars", function()
+      local id = scope.project_id("/some/root")
+      assert.are.same(12, #id)
+      assert.is_not_nil(id:match("^%x+$"))
+      assert.are.same(id, scope.project_id("/some/root"))
+    end)
+  end)
+
+  describe("resolve", function()
+    it("returns a stable key and the branch label", function()
+      local dir = temp_dir()
+      init_repo(dir, "feature/a")
+
+      local res, err = scope.resolve(dir)
+      assert.is_nil(err)
+      assert.is_not_nil(res)
+      assert.are.same("feature/a", res.label)
+      assert.are.same(scope.project_id(dir) .. "-" .. scope.encode("feature/a"), res.key)
+
+      local again, err2 = scope.resolve(dir)
+      assert.is_nil(err2)
+      assert.are.same(res.key, again.key)
+    end)
+
+    it("uses the short commit id for a detached HEAD", function()
+      local dir = temp_dir()
+      init_repo(dir)
+
+      local sha = git(dir, "rev-parse", "HEAD"):gsub("%s+$", "")
+      git(dir, "checkout", "-q", "--detach", sha)
+
+      local short = git(dir, "rev-parse", "--short", "HEAD"):gsub("%s+$", "")
+
+      local res, err = scope.resolve(dir)
+      assert.is_nil(err)
+      assert.is_not_nil(res)
+      assert.are.same(short, res.label)
+      assert.are.same(scope.project_id(dir) .. "-" .. scope.encode(short), res.key)
+    end)
+
+    it("returns nil, 'not a git repository' for a non-git directory", function()
+      local dir = temp_dir()
+      local res, err = scope.resolve(dir)
+      assert.is_nil(res)
+      assert.are.same("not a git repository", err)
+    end)
+  end)
+end)

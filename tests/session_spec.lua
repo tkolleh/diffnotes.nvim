@@ -7,10 +7,18 @@ describe("diffnotes.session", function()
 
   it("captures and returns a value copy", function()
     local snap = { id = "sess-1", git_root = "/repo", kind = "diff" }
-    local att = session.capture(1, snap)
+    local att = session.capture(1, snap, { key = "proj-main", label = "main" })
     assert.are.same("sess-1", att.engine_session_id)
-    assert.are.same("/repo", att.storage_scope)
+    assert.are.same("/repo", att.git_root)
+    assert.are.same("proj-main", att.storage_scope)
+    assert.are.same("main", att.scope_label)
     assert.are.same(1, att.generation)
+  end)
+
+  it("falls back to git_root as the scope when no scope is given", function()
+    local att = session.capture(1, { id = "s", git_root = "/repo" })
+    assert.are.same("/repo", att.storage_scope)
+    assert.is_nil(att.scope_label)
   end)
 
   it("get returns nil when not attached", function()

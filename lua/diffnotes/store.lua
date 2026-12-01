@@ -1,53 +1,48 @@
---- diffnotes.store — in-memory note store keyed by a storage scope.
+--- diffnotes.store — in-memory note cache, persisted through diffnotes.storage.
 ---
---- The store is an effect boundary: it holds mutable state (the notes) but
---- exposes only value-returning getters. This order (order 2) is in-memory
---- only; a later order swaps the backend for DuckDB behind the same surface,
---- so the interface stays small and scope-keyed.
----
---- Notes are stored as given; callers treat them as immutable values and the
---- store never mutates a note object. A "note" has shape
---- { id, author, text, target } (see diffnotes.model).
+--- The cache is the read path for the UI; every add also writes to DuckDB so
+--- notes survive a restart. Only an explicit clear_scope deletes a database.
+
+local storage = require("diffnotes.storage")
 
 local M = {}
 
----@type table<string, table[]> scope name -> notes in insertion order
-local scopes = {}
+local cache = {} -- scope_key -> note[]
 
----@type string[] scope names in first-seen order, for deterministic iteration
-local scope_order = {}
-
---- Remove every note from every scope.
----@return nil
-function M.reset()
-  scopes = {}
-  scope_order = {}
+--- Load a scope's notes from storage into the cache. Returns note[] | nil, err.
+---@param scope_key string
+---@return table[]|nil
+---@return string|nil
+function M.load(scope_key)
+  local notes, err = storage.select_all(scope_key)
+  if not notes then
+    return nil, err
+  end
+  cache[scope_key] = notes
+  return notes
 end
 
---- Append `note` to `scope` (insertion order preserved). Returns the note.
----@param scope string
+--- Add a note to a scope, persisting it. Returns note | nil, err.
+---@param scope_key string
 ---@param note table
----@return table note
-function M.add(scope, note)
-  local list = scopes[scope]
-  if list == nil then
-    list = {}
-    scopes[scope] = list
-    scope_order[#scope_order + 1] = scope
+---@return table|nil
+---@return string|nil
+function M.add(scope_key, note)
+  local ok, err = storage.insert(scope_key, note)
+  if not ok then
+    return nil, err
   end
+  local list = cache[scope_key] or {}
   list[#list + 1] = note
+  cache[scope_key] = list
   return note
 end
 
---- A NEW array of the notes in `scope`, in insertion order. No dedup: two
---- notes at the same location both appear.
----@param scope string
----@return table[] notes
-function M.for_scope(scope)
-  local list = scopes[scope]
-  if list == nil then
-    return {}
-  end
+--- Cached notes for a scope (a new array), or {} when not loaded.
+---@param scope_key string
+---@return table[]
+function M.for_scope(scope_key)
+  local list = cache[scope_key] or {}
   local out = {}
   for i = 1, #list do
     out[i] = list[i]
@@ -55,47 +50,36 @@ function M.for_scope(scope)
   return out
 end
 
---- A NEW array of every note across all scopes.
----@return table[] notes
+--- All cached notes across scopes (a new array).
+---@return table[]
 function M.all()
   local out = {}
-  for _, scope in ipairs(scope_order) do
-    local list = scopes[scope]
-    if list ~= nil then
-      for i = 1, #list do
-        out[#out + 1] = list[i]
-      end
+  for _, list in pairs(cache) do
+    for _, note in ipairs(list) do
+      out[#out + 1] = note
     end
   end
   return out
 end
 
---- Number of notes in `scope`.
----@param scope string
+---@param scope_key string
 ---@return number
-function M.count(scope)
-  local list = scopes[scope]
-  if list == nil then
-    return 0
-  end
-  return #list
+function M.count(scope_key)
+  return #(cache[scope_key] or {})
 end
 
---- Drop all notes for `scope`; returns true if any were removed.
----@param scope string
----@return boolean
-function M.clear_scope(scope)
-  local list = scopes[scope]
-  if list == nil or #list == 0 then
-    return false
-  end
-  scopes[scope] = nil
-  for i = #scope_order, 1, -1 do
-    if scope_order[i] == scope then
-      table.remove(scope_order, i)
-    end
-  end
-  return true
+--- Drop a scope's cache and delete its database. Returns true | nil, err.
+---@param scope_key string
+---@return boolean|nil
+---@return string|nil
+function M.clear_scope(scope_key)
+  cache[scope_key] = nil
+  return storage.clear(scope_key)
+end
+
+--- Remove all cached notes (tests; does not delete databases).
+function M.reset()
+  cache = {}
 end
 
 return M

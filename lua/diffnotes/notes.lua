@@ -1,7 +1,7 @@
 --- diffnotes.notes — note actions.
 ---
---- Resolves a target from the current pane, builds a note, stores it in the
---- current scope, and re-renders marks. Pure target resolution is delegated to
+--- Resolves a target from the current pane, builds a note with a stable id,
+--- persists it, and re-renders marks. Pure target resolution is delegated to
 --- diffnotes.target.
 
 local diff = require("diffnotes.diff")
@@ -13,10 +13,15 @@ local marks = require("diffnotes.marks")
 
 local M = {}
 
-local id_counter = 0
+-- Stable, collision-resistant note id: survives restarts (unlike a counter).
 local function next_id()
-  id_counter = id_counter + 1
-  return string.format("note-%d", id_counter)
+  local seed = table.concat({
+    tostring(os.time()),
+    tostring(vim.uv.os_getpid()),
+    tostring(vim.uv.hrtime()),
+    tostring(math.random(0, 2^53)),
+  }, ":")
+  return vim.fn.sha256(seed):sub(1, 32)
 end
 
 local function default_author()
@@ -48,7 +53,7 @@ function M.resolve(tabpage, range, file)
   return target.resolve_line(snap, line)
 end
 
---- Add a note for `tabpage` and store it in the current scope, then re-render.
+--- Add a note for `tabpage`, persist it in the current scope, and re-render.
 ---@param tabpage number
 ---@param text string note body
 ---@param opts? table ({ range, file, author })
@@ -71,9 +76,13 @@ function M.add(tabpage, text, opts)
   if not note then
     return nil, nerr
   end
-  store.add(att.storage_scope, note)
+  note.created_at = os.time()
+  local stored, serr = store.add(att.storage_scope, note)
+  if not stored then
+    return nil, serr
+  end
   marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(att.storage_scope))
-  return note
+  return stored
 end
 
 return M

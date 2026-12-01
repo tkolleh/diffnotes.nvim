@@ -1,28 +1,30 @@
 --- diffnotes.session — session coordinator.
 ---
---- Tracks the attachment per tabpage: { tab, engine_session_id, storage_scope,
---- generation }. Getters return value copies, never live mutable tables, so a
---- completion carrying a superseded generation cannot mutate live state.
+--- Tracks the attachment per tabpage: { tab, engine_session_id, git_root,
+--- storage_scope, scope_label, generation }. Getters return value copies, never
+--- live mutable tables, so a completion carrying a superseded generation cannot
+--- mutate live state.
 
 local M = {}
 
 local attachments = {} -- tabpage -> attachment record
 
---- Capture (or re-capture) the attachment for a tabpage from an engine
---- snapshot. Re-capturing bumps the generation so stale completions are
---- superseded.
+--- Capture (or re-capture) the attachment for a tabpage from an engine snapshot
+--- and an optional resolved scope. Re-capturing bumps the generation so stale
+--- completions are superseded.
 ---@param tabpage number
 ---@param snapshot table engine snapshot ({ id, git_root, ... })
+---@param scope table|nil ({ key, label })
 ---@return table attachment (value copy)
-function M.capture(tabpage, snapshot)
+function M.capture(tabpage, snapshot, scope)
   local prev = attachments[tabpage]
   local generation = (prev and prev.generation or 0) + 1
   attachments[tabpage] = {
     tab = tabpage,
     engine_session_id = snapshot and snapshot.id or nil,
-    -- Order 2 scope is the stable project identity (git root). Order 3 refines
-    -- this to a branch/revision scope.
-    storage_scope = snapshot and snapshot.git_root or nil,
+    git_root = snapshot and snapshot.git_root or nil,
+    storage_scope = (scope and scope.key) or (snapshot and snapshot.git_root) or nil,
+    scope_label = scope and scope.label or nil,
     generation = generation,
   }
   return M.get(tabpage)
@@ -39,7 +41,9 @@ function M.get(tabpage)
   return {
     tab = a.tab,
     engine_session_id = a.engine_session_id,
+    git_root = a.git_root,
     storage_scope = a.storage_scope,
+    scope_label = a.scope_label,
     generation = a.generation,
   }
 end

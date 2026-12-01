@@ -6,6 +6,7 @@ local model = require("diffnotes.model")
 
 describe("diffnotes.notes", function()
   local left_buf, right_buf, panel_buf, snapshot
+  local SCOPE = "test-scope"
 
   before_each(function()
     session.reset()
@@ -32,7 +33,7 @@ describe("diffnotes.notes", function()
     }
     package.loaded["diffbandit"] = { get_session = function() return snapshot end }
 
-    session.capture(1, snapshot)
+    session.capture(1, snapshot, { key = SCOPE, label = "main" })
   end)
 
   after_each(function()
@@ -49,7 +50,8 @@ describe("diffnotes.notes", function()
     local note, err = notes.add(1, "hello", { author = "alice" })
     assert.is_nil(err)
     assert.are.same(model.target_line("old/name.lua", "left", 2), note.target)
-    assert.are.same(1, store.count("/repo"))
+    assert.is_not_nil(note.id)
+    assert.are.same(1, store.count(SCOPE))
   end)
 
   it("adds a right line note from the right pane (rename: new path)", function()
@@ -64,7 +66,7 @@ describe("diffnotes.notes", function()
     local note, err = notes.add(1, "x", { author = "alice" })
     assert.is_nil(note)
     assert.are.same("not on a diff pane", err)
-    assert.are.same(0, store.count("/repo"))
+    assert.are.same(0, store.count(SCOPE))
   end)
 
   it("adds a range note from a selection", function()
