@@ -2,9 +2,9 @@
 
 File, line, and range notes for [DiffBandit](https://github.com/tkolleh/diffbandit.nvim) in Neovim.
 
-> **Status: in progress.** Working-tree notes against a real DiffBandit session
-> are implemented and tested. Durable DuckDB persistence and list/jump/export
-> are still to come.
+> **Status: in progress.** The working-tree milestone is implemented and tested:
+> write a note, quit, reopen, list, jump to it, and export it as Markdown.
+> Commit/range/merge-base reviews and release packaging are still to come.
 
 ## What it does
 
@@ -15,10 +15,8 @@ then lets you find and export them:
   (destination) pane of a diff.
 - **Persistence** scoped to a branch or revision range, stored in DuckDB,
   independently of any other plugin.
-- **List and jump** to a saved note, landing on the same file, pane, and line
-  (planned).
-- **Markdown export** for sharing or pasting into a review (pure renderer done;
-  command surface planned).
+- **List and jump** to a saved note, landing on the same file, pane, and line.
+- **Markdown export** for sharing or pasting into a review.
 
 DiffBandit is the diff engine: it owns files, buffers, editing, and navigation.
 diffnotes.nvim owns notes — their presentation, persistence, and export — and
@@ -33,6 +31,8 @@ does not re-implement diffing.
   and detach cleanly on close, file switch, or tab switch.
 - Durable DuckDB persistence scoped to the branch, with `:DiffNotes clear` as
   the only explicit reset.
+- `:DiffNotes list` to pick a note and jump to it, and `:DiffNotes export` to
+  copy the review as Markdown.
 
 ## Requirements
 

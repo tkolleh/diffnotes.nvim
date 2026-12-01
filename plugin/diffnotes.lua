@@ -17,6 +17,12 @@ vim.api.nvim_create_user_command("DiffNotes", function(args)
     commands.file()
   elseif sub == "clear" then
     commands.clear()
+  elseif sub == "list" then
+    commands.list()
+  elseif sub == "export" then
+    commands.export()
+  elseif sub == "close" then
+    commands.close()
   else
     vim.notify("diffnotes: unknown subcommand: " .. tostring(sub), vim.log.levels.ERROR)
   end

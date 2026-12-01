@@ -67,4 +67,64 @@ function M.clear()
   end
 end
 
+--- List notes and jump to the selected one. Cancelling the picker is a no-op.
+function M.list()
+  local tab = current_tab()
+  local list, err = notes.list(tab)
+  if not list then
+    vim.notify("diffnotes: " .. (err or "no notes"), vim.log.levels.ERROR)
+    return
+  end
+  if #list == 0 then
+    vim.notify("diffnotes: no notes", vim.log.levels.INFO)
+    return
+  end
+  vim.ui.select(list, {
+    prompt = "DiffNotes",
+    format_item = function(note)
+      local t = note.target
+      local where
+      if t.kind == "file" then
+        where = "file " .. t.path
+      elseif t.kind == "line" then
+        where = t.side .. " line " .. t.line .. " " .. t.path
+      else
+        where = t.side .. " range " .. t.first .. "-" .. t.last .. " " .. t.path
+      end
+      return where .. " — " .. note.text:gsub("\n", " ")
+    end,
+  }, function(choice)
+    if choice == nil then
+      return -- cancelled
+    end
+    local ok, jerr = notes.jump(tab, choice)
+    if not ok then
+      vim.notify("diffnotes: " .. (jerr or "jump failed"), vim.log.levels.ERROR)
+    end
+  end)
+end
+
+--- Export the current scope's notes as Markdown to the clipboard.
+function M.export()
+  local markdown, err = notes.export_markdown(current_tab())
+  if not markdown then
+    vim.notify("diffnotes: " .. (err or "export failed"), vim.log.levels.ERROR)
+    return
+  end
+  if vim.fn.has("clipboard") == 0 then
+    vim.notify("diffnotes: clipboard not available", vim.log.levels.ERROR)
+    return
+  end
+  vim.fn.setreg("+", markdown)
+  vim.notify("diffnotes: exported to clipboard", vim.log.levels.INFO)
+end
+
+--- Close the review (the DiffBandit session) without deleting notes.
+function M.close()
+  local ok = diff.close()
+  if not ok then
+    vim.notify("diffnotes: no active review", vim.log.levels.ERROR)
+  end
+end
+
 return M

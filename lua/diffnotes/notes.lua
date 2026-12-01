@@ -10,6 +10,7 @@ local model = require("diffnotes.model")
 local store = require("diffnotes.store")
 local session = require("diffnotes.session")
 local marks = require("diffnotes.marks")
+local export_mod = require("diffnotes.export")
 
 local M = {}
 
@@ -83,6 +84,67 @@ function M.add(tabpage, text, opts)
   end
   marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(att.storage_scope))
   return stored
+end
+
+--- List the current scope's notes.
+---@param tabpage number
+---@return table[]|nil
+---@return string|nil
+function M.list(tabpage)
+  local att = session.get(tabpage)
+  if not att then
+    return nil, "no diffnotes attachment"
+  end
+  return store.for_scope(att.storage_scope)
+end
+
+--- Jump to a note's location: go to its file, then land on its side and line.
+--- A failed jump leaves focus and cursor untouched. A stale line is reported,
+--- never silently rewritten.
+---@param tabpage number
+---@param note table
+---@return boolean|nil
+---@return string|nil
+function M.jump(tabpage, note)
+  local t = note.target
+  local ok = diff.jump_to_file(tabpage, t.path)
+  if not ok then
+    return nil, "file not in the review: " .. t.path
+  end
+  if t.kind == "file" then
+    return true -- a file note has no side or line
+  end
+  local snapshot = diff.get_session(tabpage)
+  if not snapshot then
+    return nil, "session gone"
+  end
+  local bufnr = (t.side == "left") and snapshot.left_buf or snapshot.right_buf
+  if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+    return nil, "pane not found for " .. tostring(t.side) .. " side"
+  end
+  local line = (t.kind == "line") and t.line or t.first
+  if line > vim.api.nvim_buf_line_count(bufnr) then
+    return nil, ("stale location: %s line %d no longer exists"):format(t.path, line)
+  end
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_win_set_cursor(0, { line, 0 })
+  return true
+end
+
+--- Render the current scope's notes as deterministic Markdown.
+---@param tabpage number
+---@return string|nil
+---@return string|nil
+function M.export_markdown(tabpage)
+  local att = session.get(tabpage)
+  if not att then
+    return nil, "no diffnotes attachment"
+  end
+  local list = store.for_scope(att.storage_scope)
+  if #list == 0 then
+    return nil, "no notes to export"
+  end
+  return export_mod.export(list)
 end
 
 return M

@@ -99,6 +99,28 @@ ok(snap2 and snap2.left_relpath == "b.txt", "session now shows b.txt")
 ok(#vim.api.nvim_buf_get_extmarks(snap2.left_buf, ns, 0, -1, {}) == 0, "no leaked left mark on b.txt")
 ok(#vim.api.nvim_buf_get_extmarks(snap2.right_buf, ns, 0, -1, {}) == 0, "no leaked right mark on b.txt")
 
+-- 7. Milestone: write a left note, then list, jump to, and export it.
+vim.api.nvim_set_current_buf(snap2.left_buf)
+vim.api.nvim_win_set_cursor(0, { 2, 0 })
+local mnote, merr = notes.add(tab, "milestone note", { author = "tester" })
+ok(mnote ~= nil, "milestone note added: " .. tostring(merr))
+ok(mnote and mnote.target.path == "b.txt", "milestone note anchors to b.txt")
+ok(mnote and mnote.target.side == "left", "milestone note side is left")
+
+local list, listerr = notes.list(tab)
+ok(list ~= nil and #list == 3, "list returns all notes: " .. tostring(listerr))
+
+local jok, jerr = notes.jump(tab, mnote)
+ok(jok == true, "jump to note succeeds: " .. tostring(jerr))
+ok(vim.api.nvim_get_current_buf() == snap2.left_buf, "jump lands on the left pane")
+ok(vim.api.nvim_win_get_cursor(0)[1] == 2, "jump lands on line 2")
+
+local md, mderr = notes.export_markdown(tab)
+ok(md ~= nil, "export succeeds: " .. tostring(mderr))
+ok(md:find("b.txt", 1, true) ~= nil, "export includes the old path")
+ok(md:find("left line 2", 1, true) ~= nil, "export includes side and line")
+ok(md:find("milestone note", 1, true) ~= nil, "export includes the note text")
+
 if failed > 0 then
   error("live workflow failed: " .. failed .. " check(s)")
 end

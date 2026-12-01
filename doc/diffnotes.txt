@@ -97,11 +97,13 @@ Implemented:
     :DiffNotes add          add a line note at the cursor
     :'<,'>DiffNotes add     add a range note over the selection
     :DiffNotes file         add a file note for the active pane
+    :DiffNotes list         pick a note and jump to it
+    :DiffNotes export       copy the review as Markdown
+    :DiffNotes close        close the review without deleting notes
     :DiffNotes clear        reset the current scope's notes (after confirmation)
 
 Planned (not yet implemented):
 
-    :DiffNotes list|jump|export|close
     :DiffNotes commit|range|merge-base
 
 vim:tw=78:ts=8:noet:ft=help:norl:

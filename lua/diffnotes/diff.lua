@@ -145,6 +145,17 @@ function M.jump_to_file(tabpage, path)
   return eng.goto_file(tabpage, path)
 end
 
+--- Close the DiffBandit view in the current tab. Returns the engine's result.
+---@return boolean|nil
+---@return string|nil
+function M.close()
+  local eng = engine()
+  if not eng then
+    return false, "diffbandit is not installed"
+  end
+  return eng.close()
+end
+
 --- The DiffBandit User autocmd event names.
 ---@return table
 function M.EVENTS()
