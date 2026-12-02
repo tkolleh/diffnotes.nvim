@@ -111,6 +111,14 @@ function M.jump(tabpage, note)
   if not ok then
     return nil, "file not in the review: " .. t.path
   end
+  -- A same-entry reload does not emit DiffBanditFileChanged (the engine now
+  -- fires precise file events), so re-render marks directly. On a real file
+  -- switch the event-driven refresh also runs; this one is then an idempotent
+  -- no-op.
+  local att = session.get(tabpage)
+  if att then
+    marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(att.storage_scope))
+  end
   if t.kind == "file" then
     return true -- a file note has no side or line
   end

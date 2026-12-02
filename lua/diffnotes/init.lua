@@ -37,6 +37,14 @@ local function register_autocmds()
   })
   vim.api.nvim_create_autocmd("User", {
     group = augroup,
+    pattern = ev.queue_changed,
+    desc = "diffnotes: re-render on file queue rebuild",
+    callback = function(args)
+      hooks.on_queue_changed(args.data)
+    end,
+  })
+  vim.api.nvim_create_autocmd("User", {
+    group = augroup,
     pattern = ev.close,
     desc = "diffnotes: detach on session close",
     callback = function(args)

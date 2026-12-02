@@ -88,9 +88,9 @@ function M.on_session_open(snapshot)
   refresh(tabpage, snapshot)
 end
 
---- Re-read the session's buffers and re-render after a file change.
+--- Re-read the session's buffers and re-render marks + keymaps.
 ---@param data table ({ tabpage, ... })
-function M.on_file_changed(data)
+local function rerender(data)
   if not data then
     return
   end
@@ -100,6 +100,22 @@ function M.on_file_changed(data)
   end
   keymaps.setup(data.tabpage, snapshot, keymap_specs())
   refresh(data.tabpage, snapshot)
+end
+
+--- Engine: the active file changed. Fires with path = nil when the queue
+--- empties; same-entry reloads do NOT fire it (precise file events).
+---@param data table ({ tabpage, ... })
+function M.on_file_changed(data)
+  rerender(data)
+end
+
+--- Engine: the file queue was rebuilt (stage/unstage/undo). When the active
+--- file is unchanged, FileChanged does not fire and this is the only signal
+--- to re-render. Safe to run right after on_file_changed: the engine emits
+--- FileChanged before QueueChanged, and the refresh is idempotent.
+---@param data table ({ tabpage, ... })
+function M.on_queue_changed(data)
+  rerender(data)
 end
 
 --- Detach when the engine closes the session.

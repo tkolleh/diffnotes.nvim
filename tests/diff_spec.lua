@@ -216,11 +216,12 @@ describe("diffnotes.diff", function()
   end)
 
   describe("EVENTS", function()
-    it("returns the three event names", function()
+    it("returns the engine event names", function()
       assert.are.same({
         open = "DiffBanditSessionOpen",
         close = "DiffBanditSessionClose",
         file_changed = "DiffBanditFileChanged",
+        queue_changed = "DiffBanditQueueChanged",
       }, diff.EVENTS())
     end)
   end)

@@ -201,6 +201,7 @@ function M.EVENTS()
     open = "DiffBanditSessionOpen",
     close = "DiffBanditSessionClose",
     file_changed = "DiffBanditFileChanged",
+    queue_changed = "DiffBanditQueueChanged",
   }
 end
 

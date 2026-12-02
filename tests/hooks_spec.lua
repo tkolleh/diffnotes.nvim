@@ -74,6 +74,13 @@ describe("diffnotes.hooks", function()
     assert.are.same(1, #vim.api.nvim_buf_get_extmarks(left_buf, marks.namespace(), 0, -1, {}))
   end)
 
+  it("on_queue_changed re-renders marks when the queue rebuilds", function()
+    hooks.on_session_open(snapshot)
+    store.add("test-scope", model.note("1", "a", "x", model.target_line("a.txt", "left", 1)))
+    hooks.on_queue_changed({ tabpage = 1 })
+    assert.are.same(1, #vim.api.nvim_buf_get_extmarks(left_buf, marks.namespace(), 0, -1, {}))
+  end)
+
   it("on_session_close detaches: clears keymaps, marks, and attachment", function()
     hooks.on_session_open(snapshot)
     store.add("test-scope", model.note("1", "a", "x", model.target_line("a.txt", "left", 1)))
