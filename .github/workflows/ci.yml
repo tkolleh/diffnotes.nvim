@@ -65,5 +65,6 @@ jobs:
           DIFFBANDIT_DIR: ${{ github.workspace }}/engine
         run: |
           nvim --headless -u NONE -i NONE -l tests/live_workflow.lua
+          nvim --headless -u NONE -i NONE -l tests/live_browser.lua
           nvim --headless -u NONE -i NONE -l tests/live_revisions.lua
           nvim --headless -u NONE -i NONE -l tests/restart_workflow.lua

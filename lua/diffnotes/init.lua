@@ -14,6 +14,7 @@ M.defaults = config.defaults
 
 local function define_highlights()
   vim.api.nvim_set_hl(0, "DiffNotesMark", { default = true, link = "DiagnosticInfo" })
+  vim.api.nvim_set_hl(0, "DiffNotesResolved", { default = true, strikethrough = true })
 end
 
 local function register_autocmds()

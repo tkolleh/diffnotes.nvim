@@ -12,6 +12,17 @@ M.defaults = {
     file = "<leader>df", -- add a file note
   },
   highlight = "DiffNotesMark",
+  browser = {
+    -- Stage 5 consumes dock/follow; the defaults are part of the browser seam now.
+    dock = true,
+    follow = true,
+    follow_debounce_ms = 150,
+    keys = {
+      close = "q",
+      reload = "R",
+      help = "g?",
+    },
+  },
 }
 
 local current = vim.deepcopy(M.defaults)
