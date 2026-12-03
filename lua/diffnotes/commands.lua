@@ -130,7 +130,18 @@ function M.clear()
   if choice ~= 2 then
     return
   end
-  local ok, err = store.clear_scope(att.storage_scope)
+  local current = browser.snapshot(att.scope)
+  local ok, err
+  if current and current.state.lifecycle == "open" then
+    -- The browser transition performs the sole durable reset and publishes the
+    -- empty projection; scope_reset is only its completion notification.
+    ok, err = browser.dispatch(att.scope, {
+      kind = "clear_confirmed",
+      generation = current.state.generation,
+    })
+  else
+    ok, err = store.clear_scope(att.storage_scope)
+  end
   if not ok then
     vim.notify("diffnotes: " .. (err or "clear failed"), vim.log.levels.ERROR)
   end
