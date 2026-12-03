@@ -9,7 +9,8 @@ CONTENTS                                                        *diffnotes-conte
   4. Note model                            |diffnotes-model|
   5. Export format                         |diffnotes-export|
   6. Commands                              |diffnotes-commands|
-  7. Installation                          |diffnotes-install|
+  7. Notes browser                         |diffnotes-browser|
+  8. Installation                          |diffnotes-install|
 
 ==============================================================================
 1. Introduction                                               *diffnotes-intro*
@@ -115,7 +116,31 @@ resolved HEAD object id. Short SHAs are retained for display only. A root commit
 (no parent) reviews the entire initial commit.
 
 ==============================================================================
-7. Installation                                              *diffnotes-install*
+7. Notes browser                                             *diffnotes-browser*
+
+The read-only list uses buffer-local normal-mode mappings:
+
+    i             Add at the selected note's target, or at the diff cursor when
+                  no note is selected. The target is captured before compose
+                  takes focus.
+    e             Edit the selected note's complete multiline body.
+    d             Delete the selected note id after confirmation (default No).
+    <CR>          Jump to the selected note's file, side, and first line.
+    <Space>       Toggle the selected note's resolved state.
+    p             Toggle detail for the selected note and all notes at the same
+                  target. Detail is read-only and follows the list selection.
+    R             Reload notes from storage.
+    q             Close the notes browser without closing the review.
+    g?            Show the live buffer-local key help.
+
+The compose buffer is modifiable and starts in Insert mode. `:w` saves through
+`BufWriteCmd`; normal-mode `<Esc>` cancels the draft and restores list focus.
+An empty save is rejected and leaves the draft open. Cancelling never writes to
+storage. Add preserves the captured target; edit changes only the body and
+modification time. Visible list and mark updates follow durable success.
+
+==============================================================================
+8. Installation                                              *diffnotes-install*
 
 diffnotes.nvim requires DiffBandit (the diff engine) and the `duckdb` CLI on
 PATH. With lazy.nvim:

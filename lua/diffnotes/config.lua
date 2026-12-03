@@ -21,6 +21,12 @@ M.defaults = {
       close = "q",
       reload = "R",
       help = "g?",
+      add = "i",
+      edit = "e",
+      delete = "d",
+      jump = "<CR>",
+      resolve = "<Space>",
+      detail = "p",
     },
   },
 }

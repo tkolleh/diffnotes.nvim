@@ -2,13 +2,19 @@
 ---
 --- The pure transition is the browser's actual event dispatch core. Neovim
 --- buffers, windows, namespaces, autocmds, and load callbacks live in a private
---- adapter; they never enter the pure state. Stage 3 intentionally implements
---- only presentation, open/load/reload, detail state, help, confirmed reset,
---- and disposal. Compose drafts, jumps, docks, and follow are later events.
+--- adapter; they never enter the pure state. Durable mutations run through
+--- notes/store before their pure completion is published. Docks and follow are
+--- Stage 5 events; manual compose, detail, delete/resolve, and jump live here.
 
+local compose = require("diffnotes.compose")
 local config_mod = require("diffnotes.config")
+local diff = require("diffnotes.diff")
 local keyhelp = require("diffnotes.util.keyhelp")
+local marks = require("diffnotes.marks")
+local model = require("diffnotes.model")
+local note_actions = require("diffnotes.notes")
 local ordering = require("diffnotes.ordering")
+local session = require("diffnotes.session")
 local store = require("diffnotes.store")
 
 local M = {}
@@ -198,7 +204,57 @@ local function dispose_state(state)
   return success(state, { effect("disposed", state) })
 end
 
---- Pure Stage 3 browser transition. Inputs are never mutated and no clock,
+local function owned_note_error(state, note)
+  if type(note) ~= "table" or note.scope ~= scope_key(state.scope) then
+    return "note does not belong to this browser scope"
+  end
+  if not model.is_note(note) then
+    return "note is invalid"
+  end
+  return nil
+end
+
+local function note_index(state, note_id)
+  for index, note in ipairs(state.ordered_notes) do
+    if note.id == note_id then
+      return index
+    end
+  end
+  return nil
+end
+
+local function require_no_draft(state)
+  if state.draft ~= nil then
+    return "browser already has a compose draft"
+  end
+  return nil
+end
+
+local function draft_error(state, body)
+  local draft = state.draft
+  if not draft or draft.browser ~= scope_key(state.scope) then
+    return "compose draft does not belong to this browser"
+  end
+  if body == nil or body == "" then
+    return "empty note"
+  end
+  return nil
+end
+
+local function new_draft(state, anchor, body, editing_note)
+  local canonical = model.normalize_target(anchor)
+  if not canonical then
+    return nil, "compose requires a valid target"
+  end
+  return {
+    browser = scope_key(state.scope),
+    anchor = copy(canonical),
+    editing_note = editing_note and copy(editing_note) or nil,
+    body = body,
+  }
+end
+
+--- Pure browser transition. Inputs are never mutated and no clock,
 --- storage, Neovim buffer, timer, or global runtime state is consulted.
 ---@param state table|nil
 ---@param event table
@@ -291,9 +347,181 @@ function M.transition(state, event)
     return success(next_state, { effect("render", next_state) })
   elseif event.kind == "reload" then
     return success(next_state, { effect("load", next_state) })
+  elseif event.kind == "compose_at_note" or event.kind == "edit" then
+    local note_err = owned_note_error(next_state, event.note)
+    if note_err then
+      return failure(note_err)
+    end
+    local draft_err = require_no_draft(next_state)
+    if draft_err then
+      return failure(draft_err)
+    end
+    local editing = event.kind == "edit"
+    local draft, anchor_err = new_draft(next_state, event.note.target,
+      editing and event.note.text or "", editing and event.note or nil)
+    if not draft then
+      return failure(anchor_err)
+    end
+    next_state.draft = draft
+    next_state.list_has_focus = false
+    next_state.pending_follow = nil
+    next_state.follow_due_at = nil
+    return success(next_state, { effect("compose_focus", next_state) })
+  elseif event.kind == "compose_at_cursor" then
+    local draft_err = require_no_draft(next_state)
+    if draft_err then
+      return failure(draft_err)
+    end
+    local draft, anchor_err = new_draft(next_state, event.target, "", nil)
+    if not draft then
+      return failure(anchor_err)
+    end
+    next_state.draft = draft
+    next_state.list_has_focus = false
+    next_state.pending_follow = nil
+    next_state.follow_due_at = nil
+    return success(next_state, { effect("compose_focus", next_state) })
+  elseif event.kind == "draft_changed" then
+    if not next_state.draft or next_state.draft.browser ~= scope_key(next_state.scope) then
+      return failure("compose draft does not belong to this browser")
+    end
+    next_state.draft.body = event.body or ""
+    return success(next_state, {})
+  elseif event.kind == "cancel" then
+    if not next_state.draft or next_state.draft.browser ~= scope_key(next_state.scope) then
+      return failure("compose draft does not belong to this browser")
+    end
+    next_state.draft = nil
+    next_state.list_has_focus = true
+    return success(next_state, { effect("compose_cancelled", next_state) })
+  elseif event.kind == "save_new" or event.kind == "save_edit" then
+    local draft = next_state.draft
+    local body = event.body ~= nil and event.body or (draft and draft.body)
+    local draft_err = draft_error(next_state, body)
+    if draft_err then
+      return failure(draft_err)
+    end
+    local editing = event.kind == "save_edit"
+    if editing and not draft.editing_note then
+      return failure("save_edit requires an edit draft")
+    elseif not editing and draft.editing_note then
+      return failure("save_new requires an add draft")
+    end
+    if type(event.now) ~= "number" then
+      return failure("save requires a numeric timestamp")
+    end
+
+    local changed
+    if editing then
+      local source = draft.editing_note
+      if not model.targets_equal(draft.anchor, source.target) then
+        return failure("edit draft changed its note target")
+      end
+      if event.now < source.created_at then
+        return failure("modified_at cannot precede created_at")
+      end
+      local index = note_index(next_state, source.id)
+      if not index then
+        return failure("edited note no longer exists: " .. tostring(source.id))
+      end
+      changed = copy(source)
+      changed.text = body
+      changed.modified_at = event.now
+      next_state.ordered_notes[index] = changed
+    else
+      if type(event.note_id) ~= "string" or event.note_id == "" then
+        return failure("save_new requires a note id")
+      end
+      if note_index(next_state, event.note_id) then
+        return failure("note already exists: " .. event.note_id)
+      end
+      local note, note_err = model.note(event.note_id, event.author, body, draft.anchor)
+      if not note then
+        return failure(note_err)
+      end
+      note.scope = scope_key(next_state.scope)
+      note.short_sha = scope_short_sha(next_state.scope)
+      note.created_at = event.now
+      note.modified_at = nil
+      note.resolved = false
+      changed = note
+      next_state.ordered_notes[#next_state.ordered_notes + 1] = changed
+    end
+
+    local ordered, projection_err = project_notes(next_state.scope, next_state.ordered_notes)
+    if not ordered then
+      return failure(projection_err)
+    end
+    next_state.ordered_notes = ordered
+    next_state.draft = nil
+    next_state.list_has_focus = true
+    return success(next_state, {
+      effect("note_saved", next_state, { note = copy(changed) }),
+      effect("notes_changed", next_state, { notes = copy(ordered) }),
+    })
+  elseif event.kind == "request_delete" then
+    local note_err = owned_note_error(next_state, event.note)
+    if note_err then
+      return failure(note_err)
+    end
+    return success(next_state, {
+      effect("confirm_delete", next_state, { note = copy(event.note) }),
+    })
+  elseif event.kind == "delete" then
+    local note_err = owned_note_error(next_state, event.note)
+    if note_err then
+      return failure(note_err)
+    end
+    local index = note_index(next_state, event.note.id)
+    if not index then
+      return failure("note not found: " .. tostring(event.note.id))
+    end
+    table.remove(next_state.ordered_notes, index)
+    return success(next_state, {
+      effect("notes_changed", next_state, { notes = copy(next_state.ordered_notes) }),
+    })
+  elseif event.kind == "resolve" then
+    local note_err = owned_note_error(next_state, event.note)
+    if note_err then
+      return failure(note_err)
+    end
+    if type(event.now) ~= "number" then
+      return failure("resolve requires a numeric timestamp")
+    end
+    local index = note_index(next_state, event.note.id)
+    if not index then
+      return failure("note not found: " .. tostring(event.note.id))
+    end
+    local changed = copy(next_state.ordered_notes[index])
+    if event.now < changed.created_at then
+      return failure("modified_at cannot precede created_at")
+    end
+    changed.resolved = not changed.resolved
+    changed.modified_at = event.now
+    next_state.ordered_notes[index] = changed
+    local ordered, projection_err = project_notes(next_state.scope, next_state.ordered_notes)
+    if not ordered then
+      return failure(projection_err)
+    end
+    next_state.ordered_notes = ordered
+    return success(next_state, {
+      effect("notes_changed", next_state, { notes = copy(ordered) }),
+    })
+  elseif event.kind == "jump" then
+    local note_err = owned_note_error(next_state, event.note)
+    if note_err then
+      return failure(note_err)
+    end
+    next_state.follow_suppressed = true
+    return success(next_state, {
+      effect("jump", next_state, { anchor = copy(event.note.target), note = copy(event.note) }),
+    })
+  elseif event.kind == "jump_completed" then
+    next_state.follow_suppressed = false
+    return success(next_state, {})
   elseif event.kind == "toggle_detail" then
     next_state.detail_visible = not next_state.detail_visible
-    return success(next_state, {})
+    return success(next_state, { effect("detail", next_state) })
   elseif event.kind == "help" then
     return success(next_state, { effect("help", next_state, { buffer = event.buffer }) })
   elseif event.kind == "close" or event.kind == "dispose" or event.kind == "wipeout" then
@@ -324,12 +552,35 @@ local function default_notify(message, level)
   vim.notify("diffnotes: " .. tostring(message), level or vim.log.levels.ERROR)
 end
 
+local function default_refresh_marks(key)
+  for _, tabpage in ipairs(session.attached_tabs()) do
+    local attachment = session.get(tabpage)
+    if attachment and attachment.storage_scope == key then
+      marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(key))
+    end
+  end
+end
+
+local function default_confirm(note)
+  return vim.fn.confirm("Delete diffnote " .. tostring(note.id) .. "?", "&No\n&Yes", 1)
+end
+
 local function make_deps(opts, previous)
   previous = previous or {}
   return {
     load = opts.load or previous.load or default_load,
     clear_scope = opts.clear_scope or previous.clear_scope or store.clear_scope,
     notify = opts.notify or previous.notify or default_notify,
+    build_target = opts.build_target or previous.build_target or note_actions.build_target,
+    add_target = opts.add_target or previous.add_target or note_actions.add_target,
+    update = opts.update or previous.update or note_actions.update,
+    delete = opts.delete or previous.delete or note_actions.delete,
+    resolve_note = opts.resolve_note or previous.resolve_note or note_actions.resolve_note,
+    resolve_target = opts.resolve_target or previous.resolve_target or note_actions.resolve_context,
+    jump = opts.jump or previous.jump or note_actions.jump,
+    confirm = opts.confirm or previous.confirm or default_confirm,
+    for_scope = opts.for_scope or previous.for_scope or store.for_scope,
+    refresh_marks = opts.refresh_marks or previous.refresh_marks or default_refresh_marks,
   }
 end
 
@@ -359,8 +610,10 @@ local function snapshot(runtime)
     context = copy(runtime.context),
     list_buf = runtime.list_buf,
     compose_buf = runtime.compose_buf,
+    detail_buf = runtime.detail_buf,
     list_win = runtime.list_win,
     compose_win = runtime.compose_win,
+    detail_win = runtime.detail_win,
     ns = runtime.ns,
     load_seq = runtime.load_seq,
     disposed = runtime.disposed == true,
@@ -403,13 +656,18 @@ local function cleanup_runtime(runtime)
   runtime.load_seq = runtime.load_seq + 1
   keyhelp.close_for(runtime.list_buf)
   keyhelp.close_for(runtime.compose_buf)
+  keyhelp.close_for(runtime.detail_buf)
 
   if runtime.augroup then
     pcall(vim.api.nvim_del_augroup_by_id, runtime.augroup)
     runtime.augroup = nil
   end
+  close_window(runtime.detail_win)
   close_window(runtime.compose_win)
   close_window(runtime.list_win)
+  if valid_buf(runtime.detail_buf) then
+    pcall(vim.api.nvim_buf_delete, runtime.detail_buf, { force = true })
+  end
   if valid_buf(runtime.compose_buf) then
     pcall(vim.api.nvim_buf_delete, runtime.compose_buf, { force = true })
   end
@@ -418,8 +676,10 @@ local function cleanup_runtime(runtime)
   end
   runtime.list_buf = nil
   runtime.compose_buf = nil
+  runtime.detail_buf = nil
   runtime.list_win = nil
   runtime.compose_win = nil
+  runtime.detail_win = nil
 end
 
 local function list_width(runtime)
@@ -486,13 +746,39 @@ local function set_list_content(runtime, state, width)
   return true
 end
 
+local sync_detail
+local map_buffer
+
 local function render_list(runtime, state)
+  local old_row = 1
+  local selected_id
+  if valid_win(runtime.list_win) then
+    old_row = vim.api.nvim_win_get_cursor(runtime.list_win)[1]
+    local selected = runtime.state and runtime.state.ordered_notes[old_row - 1] or nil
+    selected_id = selected and selected.id or nil
+  end
+
   local width = list_width(runtime)
   local ok, err = set_list_content(runtime, state, width)
   if not ok then
     return nil, err
   end
   runtime.rendered_width = width
+
+  if valid_win(runtime.list_win) then
+    local next_row
+    if selected_id then
+      for index, note in ipairs(state.ordered_notes) do
+        if note.id == selected_id then
+          next_row = index + 1
+          break
+        end
+      end
+    end
+    next_row = next_row or math.min(old_row, #state.ordered_notes + 1)
+    next_row = math.max(1, next_row)
+    pcall(vim.api.nvim_win_set_cursor, runtime.list_win, { next_row, 0 })
+  end
   return true
 end
 
@@ -567,6 +853,13 @@ local function apply_result(runtime, result)
   end
   runtime.state = result.state
 
+  if runtime.state.detail_visible or runtime.detail_win then
+    local ok, detail_err = sync_detail(runtime)
+    if not ok then
+      return nil, detail_err
+    end
+  end
+
   for _, value in ipairs(result.effects) do
     if value.kind == "load" then
       execute_load(runtime)
@@ -576,8 +869,10 @@ local function apply_result(runtime, result)
         return nil, tostring(focus_err)
       end
     elseif value.kind == "help" then
-      local buf = value.buffer == "compose" and runtime.compose_buf or runtime.list_buf
-      local title = value.buffer == "compose" and "Notes compose" or "Notes browser"
+      local buf = value.buffer == "compose" and runtime.compose_buf
+        or value.buffer == "detail" and runtime.detail_buf or runtime.list_buf
+      local title = value.buffer == "compose" and "Notes compose"
+        or value.buffer == "detail" and "Notes detail" or "Notes browser"
       local _, help_err = keyhelp.open(buf, {
         title = title,
         help_key = runtime.config.keys and runtime.config.keys.help,
@@ -585,8 +880,44 @@ local function apply_result(runtime, result)
       if help_err then
         return nil, tostring(help_err)
       end
-    elseif value.kind == "scope_reset" then
-      -- The durable reset ran before this visible result was committed.
+    elseif value.kind == "compose_focus" then
+      local ok, focus_err = compose.focus(runtime.compose_buf, runtime.compose_win, runtime.state.draft)
+      if not ok then
+        return nil, focus_err
+      end
+    elseif value.kind == "compose_cancelled" or value.kind == "note_saved" then
+      -- note_saved is a durable fact, not a request for another write.
+      compose.restore(runtime.compose_buf, runtime.list_win)
+    elseif value.kind == "confirm_delete" then
+      if runtime.deps.confirm(copy(value.note)) == 2 then
+        local deleted, delete_err = dispatch_runtime(runtime, {
+          kind = "delete",
+          note = copy(value.note),
+          generation = value.generation,
+        })
+        if not deleted then
+          return nil, delete_err
+        end
+      end
+    elseif value.kind == "jump" then
+      local context = runtime.context or {}
+      local called, ok, jump_err = pcall(runtime.deps.jump, context.tabpage,
+        { target = copy(value.anchor) }, { require_window = true })
+      if not called then
+        ok, jump_err = nil, tostring(ok)
+      end
+      local completed, completion_err = dispatch_runtime(runtime, {
+        kind = "jump_completed",
+        generation = value.generation,
+      })
+      if not completed then
+        return nil, completion_err or jump_err
+      end
+      if not ok then
+        return nil, tostring(jump_err or "jump failed")
+      end
+    elseif value.kind == "scope_reset" or value.kind == "detail" then
+      -- Durable reset is already complete; detail was synchronized above.
     elseif value.kind ~= "render" and value.kind ~= "notes_changed" then
       return nil, "unknown browser effect: " .. tostring(value.kind)
     end
@@ -594,7 +925,115 @@ local function apply_result(runtime, result)
   return snapshot(runtime)
 end
 
+local mutation_events = {
+  save_new = true,
+  save_edit = true,
+  delete = true,
+  resolve = true,
+}
+
+local function prepare_mutation(runtime, event)
+  local prepared = copy(event)
+  if (event.kind == "save_edit" or event.kind == "resolve") and prepared.now == nil then
+    prepared.now = os.time()
+  end
+  if event.kind ~= "save_new" or not runtime.state.draft or runtime.state.draft.editing_note then
+    return prepared
+  end
+
+  local draft = runtime.state.draft
+  local body = event.body ~= nil and event.body or draft.body
+  local candidate, err = runtime.deps.build_target(runtime.key, body, draft.anchor, {
+    id = event.note_id,
+    author = event.author,
+    now = event.now,
+  })
+  if not candidate then
+    return nil, err
+  end
+  prepared.note_id = candidate.id
+  prepared.author = candidate.author
+  prepared.now = candidate.created_at
+  return prepared
+end
+
+local function dispatch_mutation(runtime, event)
+  local prepared, prepare_err = prepare_mutation(runtime, event)
+  if not prepared then
+    return nil, prepare_err
+  end
+
+  -- Pure validation and value construction happen before any durable write.
+  local result, err = M.transition(runtime.state, prepared)
+  if not result then
+    return nil, err
+  end
+  local generation = runtime.state.generation
+  local captured_draft = copy(runtime.state.draft)
+  local body = prepared.body ~= nil and prepared.body
+    or (captured_draft and captured_draft.body)
+
+  local called, stored, mutation_err
+  if event.kind == "save_new" then
+    called, stored, mutation_err = pcall(runtime.deps.add_target, runtime.key, body,
+      copy(captured_draft.anchor), {
+        id = prepared.note_id,
+        author = prepared.author,
+        now = prepared.now,
+      })
+  elseif event.kind == "save_edit" then
+    called, stored, mutation_err = pcall(runtime.deps.update, runtime.key,
+      captured_draft.editing_note.id, body, prepared.now)
+  elseif event.kind == "delete" then
+    called, stored, mutation_err = pcall(runtime.deps.delete, runtime.key, event.note.id)
+  else
+    local index = note_index(runtime.state, event.note.id)
+    local resolved = index and not runtime.state.ordered_notes[index].resolved or false
+    called, stored, mutation_err = pcall(runtime.deps.resolve_note, runtime.key,
+      event.note.id, resolved, prepared.now)
+  end
+  if not called then
+    return nil, tostring(stored)
+  end
+  if stored == nil or stored == false then
+    return nil, tostring(mutation_err or "note mutation failed")
+  end
+
+  -- A synchronous store cannot interleave today; these guards are the seam for
+  -- deferred adapters and prevent stale completion from becoming visible.
+  if runtimes[runtime.key] ~= runtime or runtime.state.lifecycle ~= "open"
+      or runtime.state.generation ~= generation then
+    return nil, "stale browser mutation completion"
+  end
+  if (event.kind == "save_new" or event.kind == "save_edit")
+      and not vim.deep_equal(runtime.state.draft, captured_draft) then
+    return nil, "compose draft changed before mutation completed"
+  end
+
+  local applied, apply_err = apply_result(runtime, result)
+  if not applied then
+    return nil, apply_err
+  end
+  local changed, change_err = dispatch_runtime(runtime, {
+    kind = "notes_changed",
+    notes = runtime.deps.for_scope(runtime.key),
+    generation = generation,
+  })
+  if not changed then
+    return nil, change_err
+  end
+  local refreshed, refresh_err = pcall(runtime.deps.refresh_marks, runtime.key)
+  if not refreshed then
+    report(runtime, refresh_err)
+  end
+  return snapshot(runtime)
+end
+
 dispatch_runtime = function(runtime, event)
+  if mutation_events[event.kind] then
+    return dispatch_mutation(runtime, event)
+  end
+
   local result, err = M.transition(runtime.state, event)
   if not result then
     return nil, err
@@ -684,10 +1123,85 @@ local function make_buffer(name, modifiable, filetype)
   return buf
 end
 
+local function detail_target(target)
+  if target.kind == "file" then
+    return "file " .. target.path
+  elseif target.kind == "line" then
+    return ("%s line %d %s"):format(target.side, target.line, target.path)
+  end
+  return ("%s range %d-%d %s"):format(target.side, target.first, target.last, target.path)
+end
+
+sync_detail = function(runtime)
+  if not runtime.state.detail_visible then
+    keyhelp.close_for(runtime.detail_buf)
+    close_window(runtime.detail_win)
+    if valid_buf(runtime.detail_buf) then
+      pcall(vim.api.nvim_buf_delete, runtime.detail_buf, { force = true })
+    end
+    runtime.detail_buf = nil
+    runtime.detail_win = nil
+    return true
+  end
+
+  local selected, select_err = M.selected_note(runtime.key, runtime.list_win)
+  if select_err then
+    return nil, select_err
+  end
+  local lines = {}
+  if not selected then
+    lines = { "No note selected" }
+  else
+    lines = { "Target: " .. detail_target(selected.target), "" }
+    for _, note in ipairs(runtime.state.ordered_notes) do
+      if model.targets_equal(note.target, selected.target) then
+        lines[#lines + 1] = ("Note %s — %s%s"):format(note.id, note.author,
+          note.resolved and " [resolved]" or "")
+        for _, line in ipairs(compose.lines(note.text)) do
+          lines[#lines + 1] = line
+        end
+        lines[#lines + 1] = "---"
+      end
+    end
+    lines[#lines] = nil
+  end
+
+  if not valid_buf(runtime.detail_buf) then
+    runtime.detail_buf = make_buffer("diffnotes://" .. runtime.key .. "/"
+      .. tostring(runtime.state.generation) .. "/detail", false, "diffnotes-detail")
+  end
+  vim.api.nvim_set_option_value("modifiable", true, { buf = runtime.detail_buf })
+  vim.api.nvim_buf_set_lines(runtime.detail_buf, 0, -1, false, lines)
+  vim.api.nvim_set_option_value("modifiable", false, { buf = runtime.detail_buf })
+
+  if not valid_win(runtime.detail_win) then
+    runtime.detail_win = vim.api.nvim_open_win(runtime.detail_buf, false, {
+      split = "below",
+      win = runtime.list_win,
+      height = math.min(10, math.max(3, #lines + 1)),
+    })
+    set_window_options(runtime.detail_win, false)
+    map_buffer(runtime, runtime.detail_buf, runtime.config.keys.close, function()
+      M.close(runtime.key)
+    end, "General", "Close the notes browser")
+    map_buffer(runtime, runtime.detail_buf, runtime.config.keys.help, function()
+      local _, err = M.dispatch(runtime.key, { kind = "help", buffer = "detail" })
+      report(runtime, err)
+    end, "General", "Show this key help")
+    map_buffer(runtime, runtime.detail_buf, runtime.config.keys.detail, function()
+      local _, err = M.dispatch(runtime.key, { kind = "toggle_detail" })
+      report(runtime, err)
+    end, "Browser", "Toggle note detail")
+  end
+  return true
+end
+
 local function create_home(runtime)
   local suffix = "/" .. tostring(runtime.state.generation)
   runtime.list_buf = make_buffer("diffnotes://" .. runtime.key .. suffix .. "/list", false, "diffnotes-browser")
   runtime.compose_buf = make_buffer("diffnotes://" .. runtime.key .. suffix .. "/compose", true, "diffnotes-compose")
+  -- acwrite makes :w dispatch BufWriteCmd instead of rejecting a nofile buffer.
+  vim.api.nvim_set_option_value("buftype", "acwrite", { buf = runtime.compose_buf })
 
   local height = math.max(3, math.min(runtime.height, math.floor(vim.o.lines * 0.4)))
   runtime.list_win = vim.api.nvim_open_win(runtime.list_buf, true, {
@@ -706,7 +1220,7 @@ local function create_home(runtime)
   set_window_options(runtime.compose_win, true)
 end
 
-local function map_buffer(runtime, buf, lhs, rhs, section, desc)
+map_buffer = function(runtime, buf, lhs, rhs, section, desc)
   if not lhs or lhs == "" then
     return
   end
@@ -716,6 +1230,33 @@ local function map_buffer(runtime, buf, lhs, rhs, section, desc)
     noremap = true,
     silent = true,
   }))
+end
+
+local function save_draft(runtime, body)
+  local draft = runtime.state.draft
+  if not draft then
+    return nil, "no compose draft"
+  end
+  return dispatch_runtime(runtime, {
+    kind = draft.editing_note and "save_edit" or "save_new",
+    body = body,
+    generation = runtime.state.generation,
+  })
+end
+
+local function selected_event(runtime, kind)
+  local note, err = M.selected_note(runtime.key, runtime.list_win)
+  if err then
+    return nil, err
+  end
+  if not note then
+    return nil, "no note selected"
+  end
+  return dispatch_runtime(runtime, {
+    kind = kind,
+    note = note,
+    generation = runtime.state.generation,
+  })
 end
 
 local function install_mappings(runtime)
@@ -736,12 +1277,90 @@ local function install_mappings(runtime)
     local _, err = M.dispatch(runtime.key, { kind = "reload" })
     report(runtime, err)
   end, "Browser", "Reload notes from storage")
+  map_buffer(runtime, runtime.list_buf, keys.add, function()
+    local note, select_err = M.selected_note(runtime.key, runtime.list_win)
+    if select_err then
+      report(runtime, select_err)
+      return
+    end
+    if note then
+      local _, err = dispatch_runtime(runtime, { kind = "compose_at_note", note = note })
+      report(runtime, err)
+      return
+    end
+    -- Capture the real diff target before compose_focus can change windows.
+    local target, target_err = runtime.deps.resolve_target(runtime.context)
+    if not target then
+      report(runtime, target_err or "could not resolve diff target")
+      return
+    end
+    local _, err = dispatch_runtime(runtime, { kind = "compose_at_cursor", target = target })
+    report(runtime, err)
+  end, "Browser", "Add a note at the selected note or diff cursor")
+  map_buffer(runtime, runtime.list_buf, keys.edit, function()
+    local _, err = selected_event(runtime, "edit")
+    report(runtime, err)
+  end, "Browser", "Edit the selected note")
+  map_buffer(runtime, runtime.list_buf, keys.delete, function()
+    local _, err = selected_event(runtime, "request_delete")
+    report(runtime, err)
+  end, "Browser", "Delete the selected note (with confirmation)")
+  map_buffer(runtime, runtime.list_buf, keys.jump, function()
+    local _, err = selected_event(runtime, "jump")
+    report(runtime, err)
+  end, "Browser", "Jump the diff to the selected note")
+  map_buffer(runtime, runtime.list_buf, keys.resolve, function()
+    local _, err = selected_event(runtime, "resolve")
+    report(runtime, err)
+  end, "Browser", "Toggle the selected note resolved")
+  map_buffer(runtime, runtime.list_buf, keys.detail, function()
+    local _, err = M.dispatch(runtime.key, { kind = "toggle_detail" })
+    report(runtime, err)
+  end, "Browser", "Toggle the selected note and same-target detail")
 end
 
 local function install_autocmds(runtime)
   local generation = runtime.state.generation
   local buf = runtime.list_buf
   runtime.augroup = vim.api.nvim_create_augroup("DiffNotesBrowser" .. buf, { clear = true })
+  compose.attach({
+    buf = runtime.compose_buf,
+    list_win = runtime.list_win,
+    group = runtime.augroup,
+    on_save = function(body)
+      return save_draft(runtime, body)
+    end,
+    on_body = function(body)
+      if runtime.state.draft then
+        local _, err = dispatch_runtime(runtime, {
+          kind = "draft_changed",
+          body = body,
+          generation = runtime.state.generation,
+        })
+        report(runtime, err)
+      end
+    end,
+    on_cancel = function()
+      local _, err = dispatch_runtime(runtime, { kind = "cancel" })
+      report(runtime, err)
+    end,
+    should_restore = function()
+      return runtime.state.draft == nil
+    end,
+    report = function(err)
+      report(runtime, err)
+    end,
+  })
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = runtime.augroup,
+    buffer = buf,
+    callback = function()
+      if runtime.state.detail_visible then
+        local _, err = sync_detail(runtime)
+        report(runtime, err)
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd("BufWipeout", {
     group = runtime.augroup,
     buffer = buf,
@@ -795,6 +1414,10 @@ function M.open(scope, notes, opts)
   local key = scope_key(scope)
   local runtime = runtimes[key]
   local was_open = runtime and runtime.state.lifecycle == "open"
+  local context = opts.context
+  if context ~= nil and not was_open then
+    context = note_actions.capture_context(context)
+  end
 
   if notes == nil and not was_open then
     notes = store.for_scope(key)
@@ -811,8 +1434,8 @@ function M.open(scope, notes, opts)
   if runtime then
     runtime.deps = make_deps(opts, runtime.deps)
     runtime.config = make_config(opts)
-    if opts.context ~= nil then
-      runtime.context = copy(opts.context)
+    if context ~= nil then
+      runtime.context = copy(context)
     end
     runtime.height = opts.height or runtime.height
     runtime.compose_width = opts.compose_width or runtime.compose_width
@@ -821,7 +1444,7 @@ function M.open(scope, notes, opts)
       key = key,
       deps = make_deps(opts),
       config = make_config(opts),
-      context = copy(opts.context),
+      context = copy(context),
       height = opts.height or 15,
       compose_width = opts.compose_width or 40,
       load_seq = 0,
