@@ -41,6 +41,18 @@ local function error_message(result)
   return "duckdb exited " .. tostring(result.code)
 end
 
+local function decode_rows(stdout)
+  local ok, decoded = pcall(vim.json.decode, stdout)
+  if not ok then
+    return nil, "failed to parse duckdb output: " .. tostring(decoded)
+  end
+  return decoded
+end
+
+local function trim(s)
+  return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
 --- Run `cmd` to completion, retrying only on lock contention.
 ---
 --- Each attempt waits up to TIMEOUT_MS. A timeout is reported by the process
@@ -75,21 +87,23 @@ local function run(cmd)
 end
 
 --- Run a query and return the decoded JSON rows (a list of row tables).
+--- The caller must guarantee that db_path exists before setting readonly.
 ---@param db_path string
 ---@param sql string
+---@param opts? table ({ readonly = boolean })
 ---@return table? rows
 ---@return string? err
-function M.query(db_path, sql)
-  local result, err = run({ "duckdb", db_path, "-json", "-c", sql })
+function M.query(db_path, sql, opts)
+  local cmd = { "duckdb", db_path }
+  if opts and opts.readonly then
+    cmd[#cmd + 1] = "-readonly"
+  end
+  vim.list_extend(cmd, { "-json", "-c", sql })
+  local result, err = run(cmd)
   if result == nil then
     return nil, err
   end
-
-  local ok, decoded = pcall(vim.json.decode, result.stdout)
-  if not ok then
-    return nil, "failed to parse duckdb output: " .. tostring(decoded)
-  end
-  return decoded
+  return decode_rows(result.stdout)
 end
 
 --- Run a statement (no result rows). Returns true on success, nil plus an
@@ -104,6 +118,35 @@ function M.exec(db_path, sql)
     return nil, err
   end
   return true
+end
+
+--- Check the executable and a trivial in-memory query without opening a scope DB.
+---@return table? report ({ version = string })
+---@return string? err
+function M.diagnostics()
+  local version_result, version_err = run({ "duckdb", "--version" })
+  if version_result == nil then
+    return nil, "duckdb --version failed: " .. tostring(version_err)
+      .. "; install DuckDB and ensure 'duckdb' is on PATH"
+  end
+  local version = trim(version_result.stdout or "")
+  if version == "" then
+    return nil, "duckdb --version returned no version; reinstall DuckDB and check 'duckdb' on PATH"
+  end
+
+  local query_result, query_err = run({ "duckdb", "-json", "-c", "SELECT 1 AS ok" })
+  if query_result == nil then
+    return nil, "duckdb health query failed: " .. tostring(query_err)
+      .. "; verify that the DuckDB CLI can execute SQL"
+  end
+  local rows, decode_err = decode_rows(query_result.stdout)
+  if rows == nil then
+    return nil, "duckdb health query returned invalid JSON: " .. tostring(decode_err)
+  end
+  if type(rows) ~= "table" or #rows ~= 1 or type(rows[1]) ~= "table" or rows[1].ok ~= 1 then
+    return nil, "duckdb health query returned an unexpected shape; expected one row with ok = 1"
+  end
+  return { version = version }
 end
 
 return M

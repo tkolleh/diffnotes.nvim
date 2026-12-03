@@ -99,6 +99,7 @@ Implemented:
     :DiffNotes add          add a line note at the cursor
     :'<,'>DiffNotes add     add a range note over the selection
     :DiffNotes file         add a file note for the active pane
+    :DiffNotes diagnostics  check DuckDB executable and query health (read-only)
     :DiffNotes list         pick a note and jump to it
     :DiffNotes export       copy the review as Markdown
     :DiffNotes close        close the review without deleting notes

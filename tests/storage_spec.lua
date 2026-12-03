@@ -1,10 +1,21 @@
 local storage = require("diffnotes.storage")
 local model = require("diffnotes.model")
+local duckdb = require("diffnotes.duckdb")
 
 describe("diffnotes.storage", function()
+  local original_exec
+  local original_query
+
   before_each(function()
+    original_exec = duckdb.exec
+    original_query = duckdb.query
     storage.clear("scope-a")
     storage.clear("scope-b")
+  end)
+
+  after_each(function()
+    duckdb.exec = original_exec
+    duckdb.query = original_query
   end)
 
   local function note(id, kind, side, n1, n2)
@@ -19,6 +30,7 @@ describe("diffnotes.storage", function()
     return { id = id, author = "alice", text = "hello", target = target, created_at = 12345 }
   end
 
+  -- obligation: surface-provides.NoteStore
   it("roundtrips a line note", function()
     assert.is_true(storage.insert("scope-a", note("1", "line", "left", 2)))
     local notes = storage.select_all("scope-a")
@@ -58,6 +70,7 @@ describe("diffnotes.storage", function()
     assert.are.same(2, #storage.select_all("scope-a"))
   end)
 
+  -- obligation: surface-exposure.NoteStore
   it("isolates scopes in separate databases", function()
     storage.insert("scope-a", note("1", "line", "left", 2))
     storage.insert("scope-b", note("2", "line", "right", 3))
@@ -91,11 +104,84 @@ describe("diffnotes.storage", function()
     assert.are.same(bytes, got)
   end)
 
+  it("memoizes schema setup per path and invalidates it on clear", function()
+    local exec_calls, query_calls = 0, 0
+    local readonly = {}
+    duckdb.exec = function(...)
+      exec_calls = exec_calls + 1
+      return original_exec(...)
+    end
+    duckdb.query = function(path, sql, opts)
+      query_calls = query_calls + 1
+      readonly[query_calls] = opts and opts.readonly == true
+      return original_query(path, sql, opts)
+    end
+
+    assert.is_true(storage.insert("scope-a", note("1", "line", "left", 2)))
+    assert.are.same(2, exec_calls) -- schema + insert
+    assert.is_true(storage.insert("scope-a", note("2", "line", "left", 3)))
+    assert.are.same(3, exec_calls) -- insert only
+    assert.is_true(storage.insert("scope-b", note("3", "line", "right", 4)))
+    assert.are.same(5, exec_calls) -- independent path: schema + insert
+
+    assert.are.same(2, #storage.select_all("scope-a"))
+    assert.are.same(5, exec_calls)
+    assert.are.same(1, query_calls)
+    assert.is_true(storage.clear("scope-a"))
+    assert.are.same({}, storage.select_all("scope-a"))
+    assert.are.same(6, exec_calls) -- schema recreated after clear
+    assert.are.same(2, query_calls)
+    assert.are.same({ true, true }, readonly)
+  end)
+
+  it("retries schema setup after an error instead of memoizing failure", function()
+    local exec_calls = 0
+    duckdb.exec = function(...)
+      exec_calls = exec_calls + 1
+      if exec_calls == 1 then
+        return nil, "injected schema error"
+      end
+      return original_exec(...)
+    end
+
+    local ok, err = storage.ensure_schema("scope-a")
+    assert.is_nil(ok)
+    assert.matches("injected schema error", err)
+    assert.is_true(storage.ensure_schema("scope-a"))
+    assert.are.same(2, exec_calls)
+  end)
+
+  it("bootstraps again when a memoized DB file is deleted externally", function()
+    assert.is_true(storage.ensure_schema("scope-a"))
+    assert.is_true(os.remove(storage.path_for("scope-a")))
+
+    local notes, err = storage.select_all("scope-a")
+    assert.is_nil(err)
+    assert.are.same({}, notes)
+    assert.is_true(storage.exists("scope-a"))
+  end)
+
+  it("uses readonly SELECTs for existing schema checks and note reads", function()
+    assert.is_true(storage.insert("scope-a", note("1", "line", "left", 2)))
+    package.loaded["diffnotes.storage"] = nil
+    storage = require("diffnotes.storage") -- fresh process: empty schema memo
+
+    local readonly = {}
+    duckdb.query = function(path, sql, opts)
+      readonly[#readonly + 1] = opts and opts.readonly == true
+      return original_query(path, sql, opts)
+    end
+    assert.are.same(1, #storage.select_all("scope-a"))
+    assert.are.same({ true, true }, readonly)
+  end)
+
+  -- obligation: surface-actor.NoteStore
   it("rejects an unsupported (newer) schema without modifying it", function()
     storage.insert("scope-a", note("1", "line", "left", 2))
     -- Simulate a future schema version.
-    local duckdb = require("diffnotes.duckdb")
     duckdb.exec(storage.path_for("scope-a"), "UPDATE meta SET value = '99' WHERE key = 'schema_version'")
+    package.loaded["diffnotes.storage"] = nil
+    storage = require("diffnotes.storage") -- fresh process must validate the existing file
 
     local ok, err = storage.insert("scope-a", note("2", "line", "left", 3))
     assert.is_nil(ok)

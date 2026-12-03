@@ -11,6 +11,8 @@ local M = {}
 
 local SCHEMA_VERSION = "1"
 
+local ensured = {} -- db_path -> true after successful schema creation/validation
+
 local SCHEMA = table.concat({
   "CREATE TABLE IF NOT EXISTS notes (",
   "  id TEXT PRIMARY KEY,",
@@ -41,21 +43,31 @@ function M.path_for(scope_key)
   return M.base_dir() .. "/" .. scope_key .. ".db"
 end
 
---- Ensure the schema exists for a scope. Returns true | nil, err.
+--- Ensure the schema exists for a scope. Returns true | nil, err. Successful
+--- validation is memoized per DB path; errors and missing files always retry.
 ---@param scope_key string
 ---@return boolean|nil
 ---@return string|nil
 function M.ensure_schema(scope_key)
-  vim.fn.mkdir(M.base_dir(), "p")
   local path = M.path_for(scope_key)
+  if ensured[path] and vim.uv.fs_stat(path) ~= nil then
+    return true
+  end
+  ensured[path] = nil
+  vim.fn.mkdir(M.base_dir(), "p")
   if vim.uv.fs_stat(path) ~= nil then
     -- Existing database: reject an unsupported (newer) schema without touching it.
-    local rows = duckdb.query(path, "SELECT value FROM meta WHERE key = 'schema_version'")
+    local rows = duckdb.query(path, "SELECT value FROM meta WHERE key = 'schema_version'", { readonly = true })
     if rows and rows[1] and rows[1].value ~= nil and rows[1].value ~= SCHEMA_VERSION then
       return nil, "unsupported schema version: " .. tostring(rows[1].value)
     end
   end
-  return duckdb.exec(path, SCHEMA)
+  local ok, err = duckdb.exec(path, SCHEMA)
+  if not ok then
+    return nil, err
+  end
+  ensured[path] = true
+  return true
 end
 
 local function quote(s)
@@ -149,7 +161,8 @@ function M.select_all(scope_key)
     return nil, err
   end
   local rows, qerr = duckdb.query(M.path_for(scope_key),
-    "SELECT id, author, text, target_kind, path, side, start_line, end_line, created_at FROM notes ORDER BY created_at, id")
+    "SELECT id, author, text, target_kind, path, side, start_line, end_line, created_at FROM notes ORDER BY created_at, id",
+    { readonly = true })
   if not rows then
     return nil, qerr
   end
@@ -166,6 +179,7 @@ end
 ---@return string|nil
 function M.clear(scope_key)
   local path = M.path_for(scope_key)
+  ensured[path] = nil
   if vim.uv.fs_stat(path) == nil then
     return true
   end

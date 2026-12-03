@@ -41,6 +41,7 @@ describe("diffnotes.scope", function()
       assert.are.same("Abc.123_xyz-9", scope.encode("Abc.123_xyz-9"))
     end)
 
+    -- obligation: invariant.ScopeIdentityIsUnique
     it("distinguishes 'feature/a' from 'feature_a'", function()
       assert.are_not.same(scope.encode("feature/a"), scope.encode("feature_a"))
     end)

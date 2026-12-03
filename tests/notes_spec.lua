@@ -45,6 +45,7 @@ describe("diffnotes.notes", function()
     vim.api.nvim_win_set_cursor(0, { line or 1, 0 })
   end
 
+  -- obligation: rule-success.QuickAddingNote
   it("adds a left line note from the left pane (rename: old path)", function()
     focus(left_buf, 2)
     local note, err = notes.add(1, "hello", { author = "alice" })
@@ -83,6 +84,7 @@ describe("diffnotes.notes", function()
     assert.are.same(model.target_file("new/name.lua"), note.target)
   end)
 
+  -- obligation: rule-failure.QuickAddingNote.1
   it("rejects empty text", function()
     focus(left_buf, 1)
     local note, err = notes.add(1, "", { author = "alice" })

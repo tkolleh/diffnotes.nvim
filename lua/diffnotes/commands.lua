@@ -4,6 +4,7 @@
 --- only owns the prompt-and-report UX around them.
 
 local diff = require("diffnotes.diff")
+local duckdb = require("diffnotes.duckdb")
 local notes = require("diffnotes.notes")
 local session = require("diffnotes.session")
 local store = require("diffnotes.store")
@@ -25,6 +26,16 @@ function M.open()
   if err then
     vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
   end
+end
+
+--- Report DuckDB executable/query health without opening a scope database.
+function M.diagnostics()
+  local report, err = duckdb.diagnostics()
+  if not report then
+    vim.notify("diffnotes: " .. (err or "DuckDB diagnostics failed"), vim.log.levels.ERROR)
+    return
+  end
+  vim.notify("diffnotes: " .. report.version .. "; health query OK", vim.log.levels.INFO)
 end
 
 local function prompt_add(opts)

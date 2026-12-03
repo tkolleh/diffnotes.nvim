@@ -52,6 +52,51 @@ describe("diffnotes.duckdb", function()
     assert.are.same(vim.NIL, row.c)
   end)
 
+  it("keeps the pinned JSON row protocol shape stable", function()
+    local ok, err = duckdb.exec(db_path,
+      "CREATE TABLE protocol (text_value TEXT, integer_value INTEGER, true_value BOOLEAN, false_value BOOLEAN, null_value INTEGER)")
+    assert.is_nil(err)
+    assert.is_true(ok)
+
+    ok, err = duckdb.exec(db_path,
+      "INSERT INTO protocol VALUES ('line one\nit''s got quotes', 42, TRUE, FALSE, NULL)")
+    assert.is_nil(err)
+    assert.is_true(ok)
+
+    local rows, qerr = duckdb.query(db_path, "SELECT * FROM protocol", { readonly = true })
+    assert.is_nil(qerr)
+    assert.are.same({
+      {
+        text_value = "line one\nit's got quotes",
+        integer_value = 42,
+        true_value = true,
+        false_value = false,
+        null_value = vim.NIL,
+      },
+    }, rows)
+  end)
+
+  it("diagnostics checks version and an in-memory query without creating scope storage", function()
+    local report, err = duckdb.diagnostics()
+    assert.is_nil(err)
+    assert.is_not_nil(report)
+    assert.matches("^v%d+%.%d+%.%d+", report.version)
+    assert.is_nil(vim.uv.fs_stat(vim.env.DIFFNOTES_DATA_DIR))
+  end)
+
+  it("diagnostics reports an actionable executable error", function()
+    local original_system = vim.system
+    vim.system = function()
+      error("ENOENT: duckdb not found")
+    end
+    local report, err = duckdb.diagnostics()
+    vim.system = original_system
+
+    assert.is_nil(report)
+    assert.matches("duckdb %-%-version failed", err)
+    assert.matches("ensure 'duckdb' is on PATH", err)
+  end)
+
   it("exec on a bad statement returns nil, err (non-empty)", function()
     local ok, err = duckdb.exec(db_path, "CREATE TABLE broken (x INTEGER); CREATE TABLE broken (x INTEGER)")
     assert.is_nil(ok)

@@ -15,6 +15,8 @@ vim.api.nvim_create_user_command("DiffNotes", function(args)
     commands.add(range)
   elseif sub == "file" then
     commands.file()
+  elseif sub == "diagnostics" then
+    commands.diagnostics()
   elseif sub == "clear" then
     commands.clear()
   elseif sub == "list" then

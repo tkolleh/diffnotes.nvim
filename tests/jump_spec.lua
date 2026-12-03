@@ -23,6 +23,7 @@ describe("diffnotes.notes.jump", function()
     package.loaded["diffbandit"] = nil
   end)
 
+  -- obligation: contract-signature.DiffNoteNavigation.jump_to
   it("lands on the left pane and line for a left note", function()
     local note = model.note("1", "a", "x", model.target_line("f.lua", "left", 3))
     local ok, err = notes.jump(1, note)

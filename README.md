@@ -32,6 +32,7 @@ does not re-implement diffing.
   the only explicit reset.
 - `:DiffNotes list` to pick a note and jump to it, and `:DiffNotes export` to
   copy the review as Markdown.
+- `:DiffNotes diagnostics` for a read-only DuckDB executable and query health check.
 - `:DiffNotes commit|range|merge-base` for single-commit, direct-range, and
   fork-point reviews. Revision scopes are pinned to resolved commits, so a
   review is a stable snapshot of a specific comparison.

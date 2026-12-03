@@ -43,6 +43,7 @@ describe("diffnotes.store", function()
     assert.are.same(2, store.count("A"))
   end)
 
+  -- obligation: entity-relationship.NoteScope.notes
   it("isolates scopes", function()
     store.add("A", note("1", "a"))
     store.add("B", note("2", "b"))

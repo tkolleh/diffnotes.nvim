@@ -7,3 +7,6 @@
 
 # Local test/runtime artifacts
 *.log
+
+# Generated specs activate per docs/generated-test-stages.md
+/tests-future/
