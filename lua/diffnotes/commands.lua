@@ -6,6 +6,7 @@
 local browser = require("diffnotes.browser")
 local diff = require("diffnotes.diff")
 local duckdb = require("diffnotes.duckdb")
+local marks = require("diffnotes.marks")
 local notes = require("diffnotes.notes")
 local session = require("diffnotes.session")
 local store = require("diffnotes.store")
@@ -118,7 +119,10 @@ function M.file()
   prompt_add({ file = true })
 end
 
---- Clear (reset) the current scope's notes after confirmation. Default No.
+--- Clear (reset) the current project's notes after confirmation. Default No.
+--- The clear is project-wide: it deletes every note of the project across
+--- every branch and commit. Visible notes and marks change only after the
+--- durable reset succeeds.
 function M.clear()
   local att = session.get(current_tab())
   if not att then
@@ -126,7 +130,9 @@ function M.clear()
     return
   end
   local label = att.scope_label or att.storage_scope
-  local choice = vim.fn.confirm("Clear diffnotes for " .. label .. "?", "&No\n&Yes", 1)
+  local choice = vim.fn.confirm(
+    ("Clear ALL diffnotes for %s? This deletes every note of the project across every branch and commit."):format(label),
+    "&No\n&Yes", 1)
   if choice ~= 2 then
     return
   end
@@ -134,13 +140,24 @@ function M.clear()
   local ok, err
   if current and current.state.lifecycle == "open" then
     -- The browser transition performs the sole durable reset and publishes the
-    -- empty projection; scope_reset is only its completion notification.
+    -- empty projection; scope_reset is only its completion notification. The
+    -- browser refreshes marks after the durable reset.
     ok, err = browser.dispatch(att.scope, {
       kind = "clear_confirmed",
       generation = current.state.generation,
     })
   else
     ok, err = store.clear_project(att.storage_scope)
+    if ok then
+      -- No browser holds a projection, but diff panes still render marks from
+      -- the cache: refresh every attached tab of the project after success.
+      for _, tabpage in ipairs(session.attached_tabs()) do
+        local tab_att = session.get(tabpage)
+        if tab_att and tab_att.storage_scope == att.storage_scope then
+          marks.refresh(tabpage, diff.get_session(tabpage), store.for_project(att.storage_scope))
+        end
+      end
+    end
   end
   if not ok then
     vim.notify("diffnotes: " .. (err or "clear failed"), vim.log.levels.ERROR)

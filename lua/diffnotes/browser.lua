@@ -1364,6 +1364,12 @@ dispatch_runtime = function(runtime, event)
     if cleared == nil or cleared == false then
       return nil, tostring(clear_err or "clear failed")
     end
+    -- The durable project-wide reset is complete; refresh the review marks so
+    -- every attached tab of the project drops its rendered note marks too.
+    local refreshed, refresh_err = pcall(runtime.deps.refresh_marks, runtime.key)
+    if not refreshed then
+      report(runtime, refresh_err)
+    end
   end
   return apply_result(runtime, result)
 end
