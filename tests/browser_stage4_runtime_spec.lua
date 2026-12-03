@@ -70,6 +70,19 @@ describe("diffnotes browser Stage 4 runtime", function()
       end,
     })
 
+    -- Dock into a captured review so the compose add carries the review
+    -- origin (the home-browser path leaves origin absent by design).
+    local tab = vim.api.nvim_get_current_tabpage()
+    session.capture(tab, {
+      id = "stage4-review",
+      tabpage = tab,
+      kind = "diff",
+      git_root = "/repo",
+    }, scope)
+    assert(browser.dock(scope, tab))
+    local dock = browser.snapshot(scope).docks[1]
+    assert.is_not_nil(dock)
+
     for _, lhs in ipairs({ "i", "e", "d", "<CR>", "<Space>", "p" }) do
       local mapping = vim.api.nvim_buf_call(opened.list_buf, function()
         return vim.fn.maparg(lhs, "n", false, true)
@@ -79,19 +92,24 @@ describe("diffnotes browser Stage 4 runtime", function()
       assert.matches("DiffNotes: ", mapping.desc)
     end
 
-    vim.api.nvim_set_current_win(opened.list_win)
-    vim.api.nvim_win_set_cursor(opened.list_win, { 2, 0 })
+    vim.api.nvim_set_current_win(dock.list_win)
+    vim.api.nvim_win_set_cursor(dock.list_win, { 2, 0 })
     invoke(opened.list_buf, "i")
     local drafting = browser.snapshot(scope)
     assert.are.same(existing.target, drafting.state.draft.anchor)
-    assert.are.same(opened.compose_win, vim.api.nvim_get_current_win())
+    -- Compose focuses the dock's own compose window.
+    local dock_compose = browser.snapshot(scope).docks[1].compose_win
+    assert.are.same(dock_compose, vim.api.nvim_get_current_win())
 
-    save_compose(opened, { "first line", "second line" })
+    vim.api.nvim_set_current_win(dock_compose)
+    vim.api.nvim_buf_set_lines(opened.compose_buf, 0, -1, false, { "first line", "second line" })
+    vim.cmd("write")
+    vim.wait(20)
     local saved = browser.snapshot(scope)
     assert.is_nil(saved.state.draft)
     assert.are.same(2, store.count(scope.key))
     assert.is_true(vim.wait(100, function()
-      return vim.api.nvim_get_current_win() == opened.list_win
+      return vim.api.nvim_get_current_win() == dock.list_win
     end))
     assert.are.same({ "" }, vim.api.nvim_buf_get_lines(opened.compose_buf, 0, -1, false))
     assert.are.same(1, refreshes)
@@ -102,7 +120,7 @@ describe("diffnotes browser Stage 4 runtime", function()
     assert.are.same(scope.key, added.scope)
     assert.is_nil(added.modified_at)
     assert.is_false(added.resolved)
-    -- New notes stamp the runtime scope's origin on the pure note and the
+    -- New notes stamp the dock's review origin on the pure note and the
     -- durable write; origin is informational and never keys storage.
     assert.are.same(scope.branch_name, added.branch_name)
     assert.are.same(scope.commit_oid, added.commit_oid)

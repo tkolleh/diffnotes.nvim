@@ -8,6 +8,7 @@
 local browser = require("diffnotes.browser")
 local h = require("tests.browser_helpers")
 local notes = require("diffnotes.notes")
+local session = require("diffnotes.session")
 local storage = require("diffnotes.storage")
 local store = require("diffnotes.store")
 
@@ -28,6 +29,7 @@ end
 describe("diffnotes project-shared browser runtime", function()
   before_each(function()
     browser.reset()
+    session.reset()
     store.reset()
     vim.env.DIFFNOTES_DATA_DIR = vim.fn.tempname()
     vim.fn.mkdir(vim.env.DIFFNOTES_DATA_DIR, "p")
@@ -35,12 +37,14 @@ describe("diffnotes project-shared browser runtime", function()
 
   after_each(function()
     browser.reset()
+    session.reset()
     store.reset()
     vim.env.DIFFNOTES_DATA_DIR = nil
   end)
 
   -- obligation: invariant.OneBrowserPerProject
   -- obligation: invariant.NotesBrowser.OpenBrowserRowsMatchProject
+  -- obligation: entity-relationship.Project.notes
   it("shares one runtime, one database, and one note set across two branches of one project", function()
     local main = main_scope()
     local feature = feature_scope()
@@ -104,9 +108,11 @@ describe("diffnotes project-shared browser runtime", function()
   end)
 
   -- obligation: rule-success.SavingNewDraft
-  it("stamps a compose-added note with the runtime scope's origin on both the pure and durable note", function()
+  it("stamps a docked compose add with the dock's review origin on the pure and durable note", function()
     local main = main_scope()
     local state = h.open(main)
+    -- The pure transition falls back to the runtime scope's origin when the
+    -- event carries none.
     local draft_result = browser.transition(state, {
       kind = "compose_at_cursor",
       target = require("diffnotes.model").target_line("a.lua", "left", 4),
@@ -125,8 +131,8 @@ describe("diffnotes project-shared browser runtime", function()
     assert.are.same(main.commit_oid, pure_note.commit_oid)
     assert.are.same(main.commit_sha, pure_note.commit_sha)
 
-    -- The durable path (prepare_mutation) passes the same origin through
-    -- deps.add_target so the persisted note matches the pure note.
+    -- The durable path (prepare_mutation) passes the dock's review origin
+    -- through deps.add_target so the persisted note matches the pure note.
     local origin_seen
     local opened = assert(browser.open(main, nil, {
       add_target = function(project, body, anchor, opts)
@@ -135,11 +141,25 @@ describe("diffnotes project-shared browser runtime", function()
         return store.add(project, note)
       end,
     }))
+    local tab = vim.api.nvim_get_current_tabpage()
+    session.capture(tab, {
+      id = "shared-add-review",
+      tabpage = tab,
+      kind = "diff",
+      git_root = "/repo",
+    }, main)
+    assert(browser.dock(main, tab))
+    local docks = browser.snapshot(main).docks
+    assert.are.same(1, #docks)
+    vim.api.nvim_set_current_win(docks[1].list_win)
+    vim.api.nvim_win_set_cursor(docks[1].list_win, { 2, 0 })
     assert(browser.dispatch(main, {
       kind = "compose_at_cursor",
       target = require("diffnotes.model").target_line("a.lua", "left", 4),
     }))
-    vim.api.nvim_set_current_win(opened.compose_win)
+    -- Compose focuses the dock's own compose window, not the home one.
+    local docked = browser.snapshot(main).docks[1]
+    vim.api.nvim_set_current_win(docked.compose_win)
     vim.api.nvim_buf_set_lines(opened.compose_buf, 0, -1, false, { "durable shared" })
     vim.cmd("write")
     vim.wait(20)
@@ -151,5 +171,36 @@ describe("diffnotes project-shared browser runtime", function()
     local persisted = store.for_project(main.key)[1]
     assert.is_not_nil(persisted)
     assert.are.same(main.commit_sha, persisted.commit_sha)
+  end)
+
+  it("leaves origin absent when a home-browser compose saves outside a review", function()
+    local main = main_scope()
+    local origin_seen
+    local opened = assert(browser.open(main, nil, {
+      add_target = function(project, body, anchor, opts)
+        origin_seen = opts and opts.origin or nil
+        local note = notes.build_target(project, body, anchor, opts)
+        return store.add(project, note)
+      end,
+    }))
+    vim.api.nvim_set_current_win(opened.list_win)
+    vim.api.nvim_win_set_cursor(opened.list_win, { 1, 0 })
+    assert(browser.dispatch(main, {
+      kind = "compose_at_cursor",
+      target = require("diffnotes.model").target_line("a.lua", "left", 4),
+    }))
+    vim.api.nvim_set_current_win(opened.compose_win)
+    vim.api.nvim_buf_set_lines(opened.compose_buf, 0, -1, false, { "home add" })
+    vim.cmd("write")
+    vim.wait(20)
+
+    assert.is_not_nil(origin_seen)
+    assert.is_nil(origin_seen.branch_name)
+    assert.is_nil(origin_seen.commit_oid)
+    assert.is_nil(origin_seen.commit_sha)
+    local persisted = store.for_project(main.key)[1]
+    assert.is_nil(persisted.branch_name)
+    assert.is_nil(persisted.commit_oid)
+    assert.is_nil(persisted.commit_sha)
   end)
 end)

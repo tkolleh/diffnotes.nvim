@@ -453,9 +453,13 @@ function M.transition(state, event)
         return failure(note_err)
       end
       note.scope = scope_key(next_state.scope)
-      note.branch_name = next_state.scope.branch_name
-      note.commit_oid = next_state.scope.commit_oid
-      note.commit_sha = next_state.scope.commit_sha
+      -- An explicit origin (possibly an all-nil one for an out-of-review add)
+      -- wins; otherwise the runtime's scope provides the fallback origin.
+      local origin = event.origin ~= nil and event.origin
+        or scope_origin(next_state.scope)
+      note.branch_name = origin.branch_name
+      note.commit_oid = origin.commit_oid
+      note.commit_sha = origin.commit_sha
       note.created_at = event.now
       note.modified_at = nil
       note.resolved = false
@@ -1246,6 +1250,19 @@ local mutation_events = {
   resolve = true,
 }
 
+--- The review origin stamped on a saved add is the dock's current review
+--- origin, or absent when the compose happens outside a review (home browser).
+--- The runtime's stored scope is only the project identity plus the origin of
+--- whichever review last opened or reopened the runtime; a second review of the
+--- same project docks into the same runtime without replacing that value, so
+--- borrowing it would stamp the wrong branch on cross-review compose adds.
+local function compose_origin(runtime)
+  local pane = active_pane(runtime)
+  local attachment = pane and not pane.home and pane.review_tab ~= nil
+      and session.get(pane.review_tab) or nil
+  return scope_origin(attachment and attachment.scope or nil)
+end
+
 local function prepare_mutation(runtime, event)
   local prepared = copy(event)
   if (event.kind == "save_edit" or event.kind == "resolve") and prepared.now == nil then
@@ -1257,7 +1274,7 @@ local function prepare_mutation(runtime, event)
 
   local draft = runtime.state.draft
   local body = event.body ~= nil and event.body or draft.body
-  prepared.origin = scope_origin(runtime.state.scope)
+  prepared.origin = compose_origin(runtime)
   local candidate, err = runtime.deps.build_target(runtime.key, body, draft.anchor, {
     id = event.note_id,
     author = event.author,
