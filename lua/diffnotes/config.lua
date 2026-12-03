@@ -13,7 +13,7 @@ M.defaults = {
   },
   highlight = "DiffNotesMark",
   browser = {
-    -- Stage 5 consumes dock/follow; the defaults are part of the browser seam now.
+    -- Dock reviews and follow only the actual focused dock list by default.
     dock = true,
     follow = true,
     follow_debounce_ms = 150,

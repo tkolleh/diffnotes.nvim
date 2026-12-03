@@ -3,8 +3,8 @@
 --- The pure transition is the browser's actual event dispatch core. Neovim
 --- buffers, windows, namespaces, autocmds, and load callbacks live in a private
 --- adapter; they never enter the pure state. Durable mutations run through
---- notes/store before their pure completion is published. Docks and follow are
---- Stage 5 events; manual compose, detail, delete/resolve, and jump live here.
+--- notes/store before their pure completion is published. Home/dock windows and
+--- debounced follow use the same transition core as compose and manual actions.
 
 local compose = require("diffnotes.compose")
 local config_mod = require("diffnotes.config")
@@ -223,6 +223,15 @@ local function note_index(state, note_id)
   return nil
 end
 
+local function dock_index(state, review_tab)
+  for index, dock in ipairs(state.docks or {}) do
+    if dock.review_tab == review_tab then
+      return index
+    end
+  end
+  return nil
+end
+
 local function require_no_draft(state)
   if state.draft ~= nil then
     return "browser already has a compose draft"
@@ -331,6 +340,11 @@ function M.transition(state, event)
     next_state.docks = {}
     next_state.is_docked = false
     return success(next_state, { effect("load", next_state) })
+  end
+
+  -- A timer completion for an already-disposed browser is a benign stale event.
+  if event.kind == "follow_due" and next_state.lifecycle ~= "open" then
+    return success(next_state, {})
   end
 
   local open_err = require_open(next_state)
@@ -507,6 +521,125 @@ function M.transition(state, event)
     return success(next_state, {
       effect("notes_changed", next_state, { notes = copy(ordered) }),
     })
+  elseif event.kind == "review_opened" or event.kind == "dock" then
+    local browser_config = event.config or {}
+    if browser_config.dock == false then
+      return failure("browser docking is disabled")
+    end
+    if event.review_tab == nil then
+      return failure("dock requires a review tab")
+    end
+    if dock_index(next_state, event.review_tab) then
+      return failure("review tab already has a dock: " .. tostring(event.review_tab))
+    end
+    next_state.docks[#next_state.docks + 1] = {
+      browser = scope_key(next_state.scope),
+      review_tab = event.review_tab,
+    }
+    if event.kind == "review_opened" then
+      next_state.home_visible = false
+      next_state.list_has_focus = true
+    end
+    next_state.pending_follow = nil
+    next_state.follow_due_at = nil
+    return success(next_state, {
+      effect("dock", next_state, {
+        review_tab = event.review_tab,
+        handoff = event.kind == "review_opened",
+        context = copy(event.context),
+        session_generation = event.session_generation,
+      }),
+    })
+  elseif event.kind == "review_window_changed" then
+    if not dock_index(next_state, event.review_tab) then
+      return failure("no dock for review tab: " .. tostring(event.review_tab))
+    end
+    return success(next_state, {
+      effect("revalidate_dock", next_state, {
+        review_tab = event.review_tab,
+        context = copy(event.context),
+        session_generation = event.session_generation,
+      }),
+    })
+  elseif event.kind == "review_closed" then
+    local index = dock_index(next_state, event.review_tab)
+    if not index then
+      return failure("no dock for review tab: " .. tostring(event.review_tab))
+    end
+    table.remove(next_state.docks, index)
+    next_state.pending_follow = nil
+    next_state.follow_due_at = nil
+    if not next_state.home_visible and #next_state.docks == 0 then
+      next_state.list_has_focus = false
+    end
+    return success(next_state, {
+      effect("review_closed", next_state, { review_tab = event.review_tab }),
+    })
+  elseif event.kind == "follow_cancelled" then
+    next_state.pending_follow = nil
+    next_state.follow_due_at = nil
+    return success(next_state, {})
+  elseif event.kind == "cursor_moved" then
+    local browser_config = event.config or {}
+    if event.list_has_focus ~= nil then
+      next_state.list_has_focus = event.list_has_focus
+    end
+    if not browser_config.follow then
+      return failure("browser follow is disabled")
+    end
+    if #next_state.docks == 0 then
+      return failure("browser follow requires a dock")
+    end
+    if not next_state.list_has_focus then
+      return failure("browser follow requires the focused list")
+    end
+    if next_state.follow_suppressed then
+      return failure("browser follow is suppressed")
+    end
+    local note_err = owned_note_error(next_state, event.note)
+    if note_err or not note_index(next_state, event.note and event.note.id) then
+      return failure(note_err or "cursor row is not in the ordered notes projection")
+    end
+    if type(event.now) ~= "number" then
+      return failure("follow scheduling requires a numeric clock")
+    end
+    local delay = math.max(0, tonumber(browser_config.follow_debounce_ms) or 150)
+    next_state.pending_follow = copy(event.note)
+    next_state.follow_due_at = event.now + delay
+    return success(next_state, {})
+  elseif event.kind == "follow_due" then
+    if event.list_has_focus ~= nil then
+      next_state.list_has_focus = event.list_has_focus
+    end
+    if not next_state.pending_follow or not next_state.follow_due_at
+        or type(event.now) ~= "number" or event.now < next_state.follow_due_at then
+      return success(next_state, {})
+    end
+    local browser_config = event.config or {}
+    if not browser_config.follow or #next_state.docks == 0
+        or not next_state.list_has_focus or next_state.follow_suppressed then
+      return success(next_state, {})
+    end
+    local note = copy(next_state.pending_follow)
+    if not note_index(next_state, note.id) then
+      next_state.pending_follow = nil
+      next_state.follow_due_at = nil
+      return success(next_state, {})
+    end
+    next_state.pending_follow = nil
+    next_state.follow_due_at = nil
+    next_state.follow_suppressed = true
+    return success(next_state, {
+      effect("jump", next_state, {
+        anchor = copy(note.target),
+        note = note,
+        follow = true,
+        review_tab = event.review_tab,
+        dock_window = event.dock_window,
+        session_generation = event.session_generation,
+        follow_sequence = event.follow_sequence,
+      }),
+    })
   elseif event.kind == "jump" then
     local note_err = owned_note_error(next_state, event.note)
     if note_err then
@@ -578,6 +711,11 @@ local function make_deps(opts, previous)
     resolve_note = opts.resolve_note or previous.resolve_note or note_actions.resolve_note,
     resolve_target = opts.resolve_target or previous.resolve_target or note_actions.resolve_context,
     jump = opts.jump or previous.jump or note_actions.jump,
+    follow = opts.follow or previous.follow or note_actions.follow,
+    now = opts.now or previous.now or function()
+      return vim.uv.hrtime() / 1e6
+    end,
+    defer = opts.defer or previous.defer or vim.defer_fn,
     confirm = opts.confirm or previous.confirm or default_confirm,
     for_scope = opts.for_scope or previous.for_scope or store.for_scope,
     refresh_marks = opts.refresh_marks or previous.refresh_marks or default_refresh_marks,
@@ -600,14 +738,38 @@ local function report(runtime, err)
   end
 end
 
+local function sorted_dock_tabs(runtime)
+  local tabs = {}
+  for tab in pairs(runtime.docks or {}) do
+    tabs[#tabs + 1] = tab
+  end
+  table.sort(tabs, function(a, b)
+    return tostring(a) < tostring(b)
+  end)
+  return tabs
+end
+
 local function snapshot(runtime)
   if not runtime then
     return nil
+  end
+  local docks = {}
+  for _, tab in ipairs(sorted_dock_tabs(runtime)) do
+    local dock = runtime.docks[tab]
+    docks[#docks + 1] = {
+      review_tab = tab,
+      list_win = dock.list_win,
+      compose_win = dock.compose_win,
+      detail_win = dock.detail_win,
+      context = copy(dock.context),
+      session_generation = dock.session_generation,
+    }
   end
   return {
     scope = copy(runtime.state.scope),
     state = copy(runtime.state),
     context = copy(runtime.context),
+    docks = docks,
     list_buf = runtime.list_buf,
     compose_buf = runtime.compose_buf,
     detail_buf = runtime.detail_buf,
@@ -616,6 +778,7 @@ local function snapshot(runtime)
     detail_win = runtime.detail_win,
     ns = runtime.ns,
     load_seq = runtime.load_seq,
+    follow_seq = runtime.follow_seq or 0,
     disposed = runtime.disposed == true,
   }
 end
@@ -648,12 +811,103 @@ local function close_window(win)
   end
 end
 
+local function shows(win, buf)
+  return valid_win(win) and valid_buf(buf) and vim.api.nvim_win_get_buf(win) == buf
+end
+
+local function home_pane(runtime)
+  return {
+    home = true,
+    list_win = runtime.list_win,
+    compose_win = runtime.compose_win,
+    detail_win = runtime.detail_win,
+    context = runtime.context,
+  }
+end
+
+local function all_panes(runtime)
+  local panes = {}
+  if runtime.state.home_visible or runtime.list_win or runtime.compose_win or runtime.detail_win then
+    panes[#panes + 1] = home_pane(runtime)
+  end
+  for _, tab in ipairs(sorted_dock_tabs(runtime)) do
+    local dock = runtime.docks[tab]
+    dock.review_tab = tab
+    dock.home = false
+    panes[#panes + 1] = dock
+  end
+  return panes
+end
+
+-- The current window always wins. Falling back to the current tab's dock keeps
+-- compose and manual jump on the captured review even after focus enters a diff.
+local function active_pane(runtime)
+  local current = vim.api.nvim_get_current_win()
+  local panes = all_panes(runtime)
+  for _, pane in ipairs(panes) do
+    if current == pane.list_win or current == pane.compose_win or current == pane.detail_win then
+      return pane
+    end
+  end
+  local current_tab = vim.api.nvim_get_current_tabpage()
+  if runtime.docks and runtime.docks[current_tab] then
+    return runtime.docks[current_tab]
+  end
+  for _, pane in ipairs(panes) do
+    if shows(pane.list_win, runtime.list_buf) then
+      return pane
+    end
+  end
+  return home_pane(runtime)
+end
+
+local function list_windows(runtime)
+  local windows = {}
+  for _, pane in ipairs(all_panes(runtime)) do
+    if shows(pane.list_win, runtime.list_buf) then
+      windows[#windows + 1] = pane.list_win
+    end
+  end
+  return windows
+end
+
+local cancel_follow
+
+local function close_home(runtime)
+  close_window(runtime.detail_win)
+  close_window(runtime.compose_win)
+  close_window(runtime.list_win)
+  runtime.detail_win = nil
+  runtime.compose_win = nil
+  runtime.list_win = nil
+  if runtime.state then
+    runtime.state.home_visible = false
+  end
+end
+
+local function close_dock(runtime, review_tab)
+  local dock = runtime.docks and runtime.docks[review_tab]
+  if not dock then
+    return
+  end
+  runtime.docks[review_tab] = nil
+  if cancel_follow then
+    cancel_follow(runtime)
+  end
+  close_window(dock.detail_win)
+  close_window(dock.compose_win)
+  close_window(dock.list_win)
+end
+
 local function cleanup_runtime(runtime)
   if runtime.disposed then
     return
   end
   runtime.disposed = true
   runtime.load_seq = runtime.load_seq + 1
+  if cancel_follow then
+    cancel_follow(runtime)
+  end
   keyhelp.close_for(runtime.list_buf)
   keyhelp.close_for(runtime.compose_buf)
   keyhelp.close_for(runtime.detail_buf)
@@ -662,9 +916,10 @@ local function cleanup_runtime(runtime)
     pcall(vim.api.nvim_del_augroup_by_id, runtime.augroup)
     runtime.augroup = nil
   end
-  close_window(runtime.detail_win)
-  close_window(runtime.compose_win)
-  close_window(runtime.list_win)
+  for _, tab in ipairs(sorted_dock_tabs(runtime)) do
+    close_dock(runtime, tab)
+  end
+  close_home(runtime)
   if valid_buf(runtime.detail_buf) then
     pcall(vim.api.nvim_buf_delete, runtime.detail_buf, { force = true })
   end
@@ -677,14 +932,13 @@ local function cleanup_runtime(runtime)
   runtime.list_buf = nil
   runtime.compose_buf = nil
   runtime.detail_buf = nil
-  runtime.list_win = nil
-  runtime.compose_win = nil
-  runtime.detail_win = nil
+  runtime.docks = {}
 end
 
 local function list_width(runtime)
-  if valid_win(runtime.list_win) then
-    return math.max(0, vim.api.nvim_win_get_width(runtime.list_win))
+  local pane = active_pane(runtime)
+  if shows(pane.list_win, runtime.list_buf) then
+    return math.max(0, vim.api.nvim_win_get_width(pane.list_win))
   end
   return runtime.rendered_width or 80
 end
@@ -748,14 +1002,18 @@ end
 
 local sync_detail
 local map_buffer
+local open_home
+local create_dock
+local revalidate_dock
+local schedule_follow
+local execute_follow
 
 local function render_list(runtime, state)
-  local old_row = 1
-  local selected_id
-  if valid_win(runtime.list_win) then
-    old_row = vim.api.nvim_win_get_cursor(runtime.list_win)[1]
-    local selected = runtime.state and runtime.state.ordered_notes[old_row - 1] or nil
-    selected_id = selected and selected.id or nil
+  local selections = {}
+  for _, win in ipairs(list_windows(runtime)) do
+    local row = vim.api.nvim_win_get_cursor(win)[1]
+    local selected = runtime.state and runtime.state.ordered_notes[row - 1] or nil
+    selections[win] = { row = row, note_id = selected and selected.id or nil }
   end
 
   local width = list_width(runtime)
@@ -765,31 +1023,42 @@ local function render_list(runtime, state)
   end
   runtime.rendered_width = width
 
-  if valid_win(runtime.list_win) then
-    local next_row
-    if selected_id then
-      for index, note in ipairs(state.ordered_notes) do
-        if note.id == selected_id then
-          next_row = index + 1
-          break
+  for win, selection in pairs(selections) do
+    if valid_win(win) then
+      local next_row
+      if selection.note_id then
+        for index, note in ipairs(state.ordered_notes) do
+          if note.id == selection.note_id then
+            next_row = index + 1
+            break
+          end
         end
       end
+      next_row = next_row or math.min(selection.row, #state.ordered_notes + 1)
+      next_row = math.max(1, next_row)
+      pcall(vim.api.nvim_win_set_cursor, win, { next_row, 0 })
     end
-    next_row = next_row or math.min(old_row, #state.ordered_notes + 1)
-    next_row = math.max(1, next_row)
-    pcall(vim.api.nvim_win_set_cursor, runtime.list_win, { next_row, 0 })
   end
   return true
 end
 
 local function focus_runtime(runtime)
-  if valid_win(runtime.list_win) and vim.api.nvim_win_get_buf(runtime.list_win) == runtime.list_buf then
-    return pcall(vim.api.nvim_set_current_win, runtime.list_win)
+  local pane = active_pane(runtime)
+  if shows(pane.list_win, runtime.list_buf) then
+    return pcall(vim.api.nvim_set_current_win, pane.list_win)
   end
-  local wins = valid_buf(runtime.list_buf) and vim.fn.win_findbuf(runtime.list_buf) or {}
+  local wins = list_windows(runtime)
   if #wins > 0 then
-    runtime.list_win = wins[1]
     return pcall(vim.api.nvim_set_current_win, wins[1])
+  end
+  if open_home then
+    local ok, err = open_home(runtime, true)
+    if not ok then
+      return nil, err
+    end
+    runtime.state.home_visible = true
+    runtime.state.list_has_focus = true
+    return true
   end
   return nil, "browser list window is not open"
 end
@@ -841,8 +1110,35 @@ local function apply_result(runtime, result)
     return snapshot(runtime)
   end
 
+  -- Dock side effects precede publication. In particular, a failed handoff
+  -- leaves both the old pure state and the independently visible home intact.
+  for _, value in ipairs(result.effects) do
+    if value.kind == "dock" then
+      cancel_follow(runtime)
+      local docked, dock_err = create_dock(runtime, value)
+      if not docked then
+        return nil, dock_err
+      end
+      if value.handoff then
+        close_home(runtime)
+        local focused, focus_err = pcall(vim.api.nvim_set_current_win, docked.list_win)
+        if not focused then
+          return nil, tostring(focus_err)
+        end
+      end
+    elseif value.kind == "revalidate_dock" then
+      local revalidated, revalidate_err = revalidate_dock(runtime, value)
+      if not revalidated then
+        return nil, revalidate_err
+      end
+    elseif value.kind == "review_closed" then
+      close_dock(runtime, value.review_tab)
+    end
+  end
+
   local needs_render = has_effect(result, "render") or has_effect(result, "notes_changed")
   if needs_render then
+    cancel_follow(runtime)
     local previous = runtime.state
     local ok, render_err = render_list(runtime, result.state)
     if not ok then
@@ -853,7 +1149,7 @@ local function apply_result(runtime, result)
   end
   runtime.state = result.state
 
-  if runtime.state.detail_visible or runtime.detail_win then
+  if runtime.state.detail_visible or runtime.detail_buf then
     local ok, detail_err = sync_detail(runtime)
     if not ok then
       return nil, detail_err
@@ -881,13 +1177,14 @@ local function apply_result(runtime, result)
         return nil, tostring(help_err)
       end
     elseif value.kind == "compose_focus" then
-      local ok, focus_err = compose.focus(runtime.compose_buf, runtime.compose_win, runtime.state.draft)
+      local pane = active_pane(runtime)
+      local ok, focus_err = compose.focus(runtime.compose_buf, pane.compose_win, runtime.state.draft)
       if not ok then
         return nil, focus_err
       end
     elseif value.kind == "compose_cancelled" or value.kind == "note_saved" then
       -- note_saved is a durable fact, not a request for another write.
-      compose.restore(runtime.compose_buf, runtime.list_win)
+      compose.restore(runtime.compose_buf, active_pane(runtime).list_win)
     elseif value.kind == "confirm_delete" then
       if runtime.deps.confirm(copy(value.note)) == 2 then
         local deleted, delete_err = dispatch_runtime(runtime, {
@@ -900,9 +1197,17 @@ local function apply_result(runtime, result)
         end
       end
     elseif value.kind == "jump" then
-      local context = runtime.context or {}
-      local called, ok, jump_err = pcall(runtime.deps.jump, context.tabpage,
-        { target = copy(value.anchor) }, { require_window = true })
+      local pane = active_pane(runtime)
+      local context = pane.context or {}
+      local called, ok, jump_err
+      if value.follow then
+        local dock = runtime.docks[value.review_tab]
+        context = dock and dock.context or context
+        called, ok, jump_err = pcall(execute_follow, runtime, value, context)
+      else
+        called, ok, jump_err = pcall(runtime.deps.jump, context.tabpage,
+          { target = copy(value.anchor) }, { require_window = true })
+      end
       if not called then
         ok, jump_err = nil, tostring(ok)
       end
@@ -910,6 +1215,12 @@ local function apply_result(runtime, result)
         kind = "jump_completed",
         generation = value.generation,
       })
+      if value.follow then
+        local dock = runtime.docks[value.review_tab]
+        if dock and shows(dock.list_win, runtime.list_buf) then
+          pcall(vim.api.nvim_set_current_win, dock.list_win)
+        end
+      end
       if not completed then
         return nil, completion_err or jump_err
       end
@@ -918,7 +1229,9 @@ local function apply_result(runtime, result)
       end
     elseif value.kind == "scope_reset" or value.kind == "detail" then
       -- Durable reset is already complete; detail was synchronized above.
-    elseif value.kind ~= "render" and value.kind ~= "notes_changed" then
+    elseif value.kind ~= "render" and value.kind ~= "notes_changed"
+        and value.kind ~= "dock" and value.kind ~= "revalidate_dock"
+        and value.kind ~= "review_closed" then
       return nil, "unknown browser effect: " .. tostring(value.kind)
     end
   end
@@ -1132,19 +1445,33 @@ local function detail_target(target)
   return ("%s range %d-%d %s"):format(target.side, target.first, target.last, target.path)
 end
 
+local function set_detail_win(runtime, pane, win)
+  if pane.home then
+    runtime.detail_win = win
+  elseif runtime.docks[pane.review_tab] then
+    runtime.docks[pane.review_tab].detail_win = win
+  end
+end
+
 sync_detail = function(runtime)
   if not runtime.state.detail_visible then
     keyhelp.close_for(runtime.detail_buf)
-    close_window(runtime.detail_win)
+    for _, pane in ipairs(all_panes(runtime)) do
+      close_window(pane.detail_win)
+      set_detail_win(runtime, pane, nil)
+    end
     if valid_buf(runtime.detail_buf) then
       pcall(vim.api.nvim_buf_delete, runtime.detail_buf, { force = true })
     end
     runtime.detail_buf = nil
-    runtime.detail_win = nil
     return true
   end
 
-  local selected, select_err = M.selected_note(runtime.key, runtime.list_win)
+  local pane = active_pane(runtime)
+  if not shows(pane.list_win, runtime.list_buf) then
+    return true
+  end
+  local selected, select_err = M.selected_note(runtime.key, pane.list_win)
   if select_err then
     return nil, select_err
   end
@@ -1169,18 +1496,23 @@ sync_detail = function(runtime)
   if not valid_buf(runtime.detail_buf) then
     runtime.detail_buf = make_buffer("diffnotes://" .. runtime.key .. "/"
       .. tostring(runtime.state.generation) .. "/detail", false, "diffnotes-detail")
+    runtime.detail_mapped = false
   end
   vim.api.nvim_set_option_value("modifiable", true, { buf = runtime.detail_buf })
   vim.api.nvim_buf_set_lines(runtime.detail_buf, 0, -1, false, lines)
   vim.api.nvim_set_option_value("modifiable", false, { buf = runtime.detail_buf })
 
-  if not valid_win(runtime.detail_win) then
-    runtime.detail_win = vim.api.nvim_open_win(runtime.detail_buf, false, {
+  if not shows(pane.detail_win, runtime.detail_buf) then
+    close_window(pane.detail_win)
+    local win = vim.api.nvim_open_win(runtime.detail_buf, false, {
       split = "below",
-      win = runtime.list_win,
+      win = pane.list_win,
       height = math.min(10, math.max(3, #lines + 1)),
     })
-    set_window_options(runtime.detail_win, false)
+    set_detail_win(runtime, pane, win)
+    set_window_options(win, false)
+  end
+  if not runtime.detail_mapped then
     map_buffer(runtime, runtime.detail_buf, runtime.config.keys.close, function()
       M.close(runtime.key)
     end, "General", "Close the notes browser")
@@ -1192,32 +1524,145 @@ sync_detail = function(runtime)
       local _, err = M.dispatch(runtime.key, { kind = "toggle_detail" })
       report(runtime, err)
     end, "Browser", "Toggle note detail")
+    runtime.detail_mapped = true
   end
   return true
 end
 
+local function ensure_buffers(runtime)
+  if not valid_buf(runtime.list_buf) then
+    local suffix = "/" .. tostring(runtime.state.generation)
+    runtime.list_buf = make_buffer("diffnotes://" .. runtime.key .. suffix .. "/list", false, "diffnotes-browser")
+  end
+  if not valid_buf(runtime.compose_buf) then
+    local suffix = "/" .. tostring(runtime.state.generation)
+    runtime.compose_buf = make_buffer("diffnotes://" .. runtime.key .. suffix .. "/compose", true, "diffnotes-compose")
+    -- acwrite makes :w dispatch BufWriteCmd instead of rejecting a nofile buffer.
+    vim.api.nvim_set_option_value("buftype", "acwrite", { buf = runtime.compose_buf })
+  end
+end
+
+open_home = function(runtime, enter)
+  ensure_buffers(runtime)
+  if not shows(runtime.list_win, runtime.list_buf) then
+    local height = math.max(3, math.min(runtime.height, math.floor(vim.o.lines * 0.4)))
+    runtime.list_win = vim.api.nvim_open_win(runtime.list_buf, enter == true, {
+      split = "below",
+      win = -1,
+      height = height,
+    })
+    set_window_options(runtime.list_win, false)
+  elseif enter then
+    vim.api.nvim_set_current_win(runtime.list_win)
+  end
+
+  if not shows(runtime.compose_win, runtime.compose_buf) then
+    local width = math.max(20, math.min(runtime.compose_width, math.floor(vim.o.columns * 0.5)))
+    runtime.compose_win = vim.api.nvim_open_win(runtime.compose_buf, false, {
+      split = "right",
+      win = runtime.list_win,
+      width = width,
+    })
+    set_window_options(runtime.compose_win, true)
+  end
+  runtime.state.home_visible = true
+  return true
+end
+
 local function create_home(runtime)
-  local suffix = "/" .. tostring(runtime.state.generation)
-  runtime.list_buf = make_buffer("diffnotes://" .. runtime.key .. suffix .. "/list", false, "diffnotes-browser")
-  runtime.compose_buf = make_buffer("diffnotes://" .. runtime.key .. suffix .. "/compose", true, "diffnotes-compose")
-  -- acwrite makes :w dispatch BufWriteCmd instead of rejecting a nofile buffer.
-  vim.api.nvim_set_option_value("buftype", "acwrite", { buf = runtime.compose_buf })
+  return open_home(runtime, true)
+end
+
+local function dock_context(runtime, review_tab, supplied, previous)
+  local attachment = session.get(review_tab)
+  local context = supplied or (previous and previous.context) or {
+    tabpage = review_tab,
+    engine_session_id = attachment and attachment.engine_session_id or nil,
+  }
+  local captured = note_actions.capture_context(context)
+  if note_actions.refresh_context then
+    captured = note_actions.refresh_context(captured) or captured
+  end
+  return captured
+end
+
+create_dock = function(runtime, value)
+  local review_tab = value.review_tab
+  local existing = runtime.docks[review_tab]
+  if existing and shows(existing.list_win, runtime.list_buf)
+      and shows(existing.compose_win, runtime.compose_buf) then
+    return existing
+  end
+  if not vim.api.nvim_tabpage_is_valid(review_tab) then
+    return nil, "review tab is no longer valid: " .. tostring(review_tab)
+  end
+  ensure_buffers(runtime)
 
   local height = math.max(3, math.min(runtime.height, math.floor(vim.o.lines * 0.4)))
-  runtime.list_win = vim.api.nvim_open_win(runtime.list_buf, true, {
-    split = "below",
-    win = -1, -- full-tab width, not the width of one DiffBandit source pane
-    height = height,
-  })
-  set_window_options(runtime.list_win, false)
+  local opened, list_win_or_err = pcall(function()
+    local function open_list()
+      return vim.api.nvim_open_win(runtime.list_buf, false, {
+        split = "below",
+        win = -1,
+        height = height,
+      })
+    end
+    if vim.api.nvim_get_current_tabpage() == review_tab then
+      return open_list()
+    end
+    local anchor = vim.api.nvim_tabpage_get_win(review_tab)
+    return vim.api.nvim_win_call(anchor, open_list)
+  end)
+  if not opened then
+    return nil, tostring(list_win_or_err)
+  end
+  local list_win = list_win_or_err
 
   local width = math.max(20, math.min(runtime.compose_width, math.floor(vim.o.columns * 0.5)))
-  runtime.compose_win = vim.api.nvim_open_win(runtime.compose_buf, false, {
+  local compose_opened, compose_win_or_err = pcall(vim.api.nvim_open_win, runtime.compose_buf, false, {
     split = "right",
-    win = runtime.list_win,
+    win = list_win,
     width = width,
   })
-  set_window_options(runtime.compose_win, true)
+  if not compose_opened then
+    close_window(list_win)
+    return nil, tostring(compose_win_or_err)
+  end
+
+  local attachment = session.get(review_tab)
+  local dock = {
+    review_tab = review_tab,
+    list_win = list_win,
+    compose_win = compose_win_or_err,
+    context = dock_context(runtime, review_tab, value.context, existing),
+    session_generation = value.session_generation
+      or (existing and existing.session_generation)
+      or (attachment and attachment.generation) or nil,
+  }
+  runtime.docks[review_tab] = dock
+  set_window_options(list_win, false)
+  set_window_options(dock.compose_win, true)
+  return dock
+end
+
+revalidate_dock = function(runtime, value)
+  local review_tab = value.review_tab
+  local existing = runtime.docks[review_tab]
+  if existing and shows(existing.list_win, runtime.list_buf)
+      and shows(existing.compose_win, runtime.compose_buf) then
+    existing.context = dock_context(runtime, review_tab, value.context, existing)
+    existing.session_generation = value.session_generation or existing.session_generation
+    return existing
+  end
+
+  local context = dock_context(runtime, review_tab, value.context, existing)
+  local generation = value.session_generation or (existing and existing.session_generation)
+  close_dock(runtime, review_tab)
+  return create_dock(runtime, {
+    review_tab = review_tab,
+    context = context,
+    session_generation = generation,
+  })
 end
 
 map_buffer = function(runtime, buf, lhs, rhs, section, desc)
@@ -1245,7 +1690,7 @@ local function save_draft(runtime, body)
 end
 
 local function selected_event(runtime, kind)
-  local note, err = M.selected_note(runtime.key, runtime.list_win)
+  local note, err = M.selected_note(runtime.key, active_pane(runtime).list_win)
   if err then
     return nil, err
   end
@@ -1278,7 +1723,7 @@ local function install_mappings(runtime)
     report(runtime, err)
   end, "Browser", "Reload notes from storage")
   map_buffer(runtime, runtime.list_buf, keys.add, function()
-    local note, select_err = M.selected_note(runtime.key, runtime.list_win)
+    local note, select_err = M.selected_note(runtime.key, active_pane(runtime).list_win)
     if select_err then
       report(runtime, select_err)
       return
@@ -1289,7 +1734,7 @@ local function install_mappings(runtime)
       return
     end
     -- Capture the real diff target before compose_focus can change windows.
-    local target, target_err = runtime.deps.resolve_target(runtime.context)
+    local target, target_err = runtime.deps.resolve_target(active_pane(runtime).context)
     if not target then
       report(runtime, target_err or "could not resolve diff target")
       return
@@ -1319,13 +1764,152 @@ local function install_mappings(runtime)
   end, "Browser", "Toggle the selected note and same-target detail")
 end
 
+cancel_follow = function(runtime)
+  runtime.follow_seq = (runtime.follow_seq or 0) + 1
+  if not runtime.state or runtime.state.lifecycle ~= "open" then
+    return
+  end
+  if runtime.state.pending_follow ~= nil or runtime.state.follow_due_at ~= nil then
+    local result = M.transition(runtime.state, { kind = "follow_cancelled" })
+    if result then
+      runtime.state = result.state
+    end
+  end
+end
+
+local function current_dock(runtime)
+  local win = vim.api.nvim_get_current_win()
+  local tab = vim.api.nvim_get_current_tabpage()
+  local dock = runtime.docks and runtime.docks[tab] or nil
+  if dock and dock.list_win == win and shows(win, runtime.list_buf) then
+    return dock, tab, win
+  end
+  return nil
+end
+
+local function follow_token_current(runtime, token)
+  if runtimes[runtime.key] ~= runtime or runtime.disposed
+      or runtime.state.lifecycle ~= "open"
+      or runtime.state.generation ~= token.browser_generation
+      or runtime.follow_seq ~= token.follow_sequence then
+    return false
+  end
+  local dock = runtime.docks[token.review_tab]
+  if not dock or dock.list_win ~= token.dock_window
+      or not shows(dock.list_win, runtime.list_buf)
+      or vim.api.nvim_get_current_win() ~= token.dock_window
+      or vim.api.nvim_get_current_tabpage() ~= token.review_tab then
+    return false
+  end
+  if token.session_generation
+      and not session.is_current(token.review_tab, token.session_generation) then
+    return false
+  end
+  local attachment = session.get(token.review_tab)
+  if attachment and dock.context and dock.context.engine_session_id
+      and attachment.engine_session_id ~= dock.context.engine_session_id then
+    return false
+  end
+  if not runtime.config.follow or not note_index(runtime.state, token.note_id) then
+    return false
+  end
+  return true
+end
+
+local function run_follow_due(runtime, token)
+  if not follow_token_current(runtime, token) then
+    -- Never let an old callback cancel a newer arm. A current-but-invalid arm
+    -- is consumed so focus/config changes cannot replay it unexpectedly later.
+    if runtimes[runtime.key] == runtime and runtime.follow_seq == token.follow_sequence then
+      cancel_follow(runtime)
+    end
+    return
+  end
+  local now = runtime.deps.now()
+  if runtime.state.follow_due_at and now < runtime.state.follow_due_at then
+    runtime.deps.defer(function()
+      run_follow_due(runtime, token)
+    end, math.max(1, runtime.state.follow_due_at - now))
+    return
+  end
+  local _, err = dispatch_runtime(runtime, {
+    kind = "follow_due",
+    now = now,
+    config = runtime.config,
+    generation = token.browser_generation,
+    list_has_focus = true,
+    review_tab = token.review_tab,
+    dock_window = token.dock_window,
+    session_generation = token.session_generation,
+    follow_sequence = token.follow_sequence,
+  })
+  report(runtime, err)
+end
+
+schedule_follow = function(runtime)
+  cancel_follow(runtime)
+  if runtime.state.lifecycle ~= "open" or not runtime.config.follow
+      or runtime.state.follow_suppressed then
+    return
+  end
+  local dock, review_tab, dock_window = current_dock(runtime)
+  if not dock then
+    return
+  end
+  local note = M.selected_note(runtime.key, dock_window)
+  if not note then
+    return
+  end
+  local now = runtime.deps.now()
+  local scheduled, err = dispatch_runtime(runtime, {
+    kind = "cursor_moved",
+    note = note,
+    now = now,
+    config = runtime.config,
+    list_has_focus = true,
+  })
+  if not scheduled then
+    return
+  end
+
+  local attachment = session.get(review_tab)
+  local token = {
+    scope = runtime.key,
+    browser_generation = runtime.state.generation,
+    session_generation = dock.session_generation or (attachment and attachment.generation) or nil,
+    review_tab = review_tab,
+    dock_window = dock_window,
+    follow_sequence = runtime.follow_seq,
+    note_id = note.id,
+  }
+  local delay = math.max(0, tonumber(runtime.config.follow_debounce_ms) or 150)
+  runtime.deps.defer(function()
+    run_follow_due(runtime, token)
+  end, delay)
+end
+
+execute_follow = function(runtime, value, context)
+  local ok, err = runtime.deps.follow(context.tabpage, { target = copy(value.anchor) }, {
+    origin_win = value.dock_window,
+    require_window = true,
+    session_generation = value.session_generation,
+  })
+  local dock = runtime.docks[value.review_tab]
+  if dock and shows(dock.list_win, runtime.list_buf) then
+    pcall(vim.api.nvim_set_current_win, dock.list_win)
+  end
+  return ok, err
+end
+
 local function install_autocmds(runtime)
   local generation = runtime.state.generation
   local buf = runtime.list_buf
   runtime.augroup = vim.api.nvim_create_augroup("DiffNotesBrowser" .. buf, { clear = true })
   compose.attach({
     buf = runtime.compose_buf,
-    list_win = runtime.list_win,
+    list_win = function()
+      return active_pane(runtime).list_win
+    end,
     group = runtime.augroup,
     on_save = function(body)
       return save_draft(runtime, body)
@@ -1359,6 +1943,7 @@ local function install_autocmds(runtime)
         local _, err = sync_detail(runtime)
         report(runtime, err)
       end
+      schedule_follow(runtime)
     end,
   })
   vim.api.nvim_create_autocmd("BufWipeout", {
@@ -1381,13 +1966,46 @@ local function install_autocmds(runtime)
   vim.api.nvim_create_autocmd("WinResized", {
     group = runtime.augroup,
     callback = function()
-      if runtime.state.lifecycle ~= "open" or not valid_win(runtime.list_win) then
+      if runtime.state.lifecycle ~= "open" then
         return
       end
-      for _, win in ipairs(vim.v.event.windows or {}) do
-        if win == runtime.list_win and runtime.rendered_width ~= list_width(runtime) then
+      local resized = vim.v.event.windows or {}
+      for _, win in ipairs(list_windows(runtime)) do
+        if vim.tbl_contains(resized, win) and runtime.rendered_width ~= list_width(runtime) then
           local _, err = render_list(runtime, runtime.state)
           report(runtime, err)
+          return
+        end
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = runtime.augroup,
+    callback = function(event)
+      local closed = tonumber(event.file)
+      for review_tab, dock in pairs(runtime.docks or {}) do
+        if dock.list_win == closed or dock.compose_win == closed then
+          local session_generation = dock.session_generation
+          vim.schedule(function()
+            if runtimes[runtime.key] ~= runtime or runtime.state.lifecycle ~= "open"
+                or runtime.docks[review_tab] ~= dock
+                or (shows(dock.list_win, runtime.list_buf) and shows(dock.compose_win, runtime.compose_buf)) then
+              return
+            end
+            if session_generation and not session.is_current(review_tab, session_generation) then
+              return
+            end
+            local snapshot = diff.get_session(review_tab)
+            if not snapshot or snapshot.kind ~= "diff" then
+              return
+            end
+            local _, err = dispatch_runtime(runtime, {
+              kind = "review_window_changed",
+              review_tab = review_tab,
+              session_generation = session_generation,
+            })
+            report(runtime, err)
+          end)
           return
         end
       end
@@ -1402,7 +2020,7 @@ end
 --- context retained for later compose/jump stages, never resolved during render.
 ---@param scope table canonical scope
 ---@param notes table[]|nil cached notes
----@param opts table|nil ({ config, context, load, clear_scope, notify, height, compose_width })
+---@param opts table|nil ({ config, context, load, clear_scope, notify, follow, now, defer, height, compose_width })
 ---@return table|nil snapshot
 ---@return string|nil error
 function M.open(scope, notes, opts)
@@ -1448,6 +2066,8 @@ function M.open(scope, notes, opts)
       height = opts.height or 15,
       compose_width = opts.compose_width or 40,
       load_seq = 0,
+      follow_seq = 0,
+      docks = {},
       disposed = false,
       ns = vim.api.nvim_create_namespace("DiffNotesBrowser" .. key),
     }
@@ -1478,6 +2098,89 @@ function M.open(scope, notes, opts)
     pcall(vim.api.nvim_win_set_cursor, runtime.list_win, { 2, 0 })
   end
   return apply_result(runtime, result)
+end
+
+local function dock_owner(review_tab)
+  for key, runtime in pairs(runtimes) do
+    if dock_index(runtime.state, review_tab) then
+      return key
+    end
+  end
+  return nil
+end
+
+local function review_event(runtime, kind, review_tab, opts)
+  opts = opts or {}
+  local owner = dock_owner(review_tab)
+  if kind ~= "review_window_changed" and owner and owner ~= runtime.key then
+    return failure("review tab already has a dock for scope: " .. tostring(owner))
+  end
+  local attachment = session.get(review_tab)
+  return dispatch_runtime(runtime, {
+    kind = kind,
+    review_tab = review_tab,
+    config = make_config(opts),
+    context = opts.context,
+    session_generation = opts.session_generation or (attachment and attachment.generation) or nil,
+  })
+end
+
+--- Attach a review opened from the home browser. The runtime creates the dock
+--- before closing home; explicit M.dock leaves home independently visible.
+function M.review_opened(scope, review_tab, opts)
+  local runtime = runtimes[scope_key(scope)]
+  if not runtime then
+    return failure("no browser for scope: " .. tostring(scope_key(scope)))
+  end
+  return review_event(runtime, "review_opened", review_tab, opts)
+end
+
+function M.dock(scope, review_tab, opts)
+  local runtime = runtimes[scope_key(scope)]
+  if not runtime then
+    return failure("no browser for scope: " .. tostring(scope_key(scope)))
+  end
+  return review_event(runtime, "dock", review_tab, opts)
+end
+
+--- Revalidate only an existing dock; unrelated reviews are silent no-ops.
+function M.revalidate(scope, review_tab, opts)
+  local runtime = runtimes[scope_key(scope)]
+  if not runtime or not dock_index(runtime.state, review_tab) then
+    return snapshot(runtime)
+  end
+  return review_event(runtime, "review_window_changed", review_tab, opts)
+end
+
+--- Detach one review without disposing the scope browser or its draft.
+function M.review_closed(scope, review_tab)
+  local runtime = runtimes[scope_key(scope)]
+  if not runtime or not dock_index(runtime.state, review_tab) then
+    return snapshot(runtime)
+  end
+  return dispatch_runtime(runtime, {
+    kind = "review_closed",
+    review_tab = review_tab,
+  })
+end
+
+--- A one-shot handoff descriptor when the current window belongs to a visible
+--- home browser. Commands resolves its target scope before staging this value.
+function M.current_handoff()
+  local current = vim.api.nvim_get_current_win()
+  local keys = {}
+  for key in pairs(runtimes) do
+    keys[#keys + 1] = key
+  end
+  table.sort(keys)
+  for _, key in ipairs(keys) do
+    local runtime = runtimes[key]
+    if runtime.state.lifecycle == "open" and runtime.state.home_visible
+        and (current == runtime.list_win or current == runtime.compose_win or current == runtime.detail_win) then
+      return { scope = copy(runtime.state.scope), generation = runtime.state.generation }
+    end
+  end
+  return nil
 end
 
 --- Externally idempotent close. Pure close-on-closed remains an error, while

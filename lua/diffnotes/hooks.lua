@@ -1,5 +1,6 @@
 --- diffnotes.hooks — engine event handlers (attach / refresh / detach).
 
+local browser = require("diffnotes.browser")
 local diff = require("diffnotes.diff")
 local session = require("diffnotes.session")
 local store = require("diffnotes.store")
@@ -55,6 +56,13 @@ local function refresh(tabpage, snapshot)
 end
 
 local function detach(tabpage)
+  local attachment = session.get(tabpage)
+  if attachment and attachment.scope then
+    local _, err = browser.review_closed(attachment.scope, tabpage)
+    if err then
+      vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
+    end
+  end
   keymaps.clear(tabpage)
   marks.clear(tabpage)
   session.detach(tabpage)
@@ -83,6 +91,10 @@ function M.on_session_open(snapshot)
       return
     end
   end
+  local previous = session.get(tabpage)
+  if previous and previous.engine_session_id ~= snapshot.id and previous.scope then
+    browser.review_closed(previous.scope, tabpage)
+  end
   session.capture(tabpage, snapshot, scope)
   local att = session.get(tabpage)
   local loaded, lerr = store.load(att.storage_scope)
@@ -91,6 +103,26 @@ function M.on_session_open(snapshot)
   end
   keymaps.setup(tabpage, snapshot, keymap_specs())
   refresh(tabpage, snapshot)
+
+  local handoff = session.get_pending_handoff()
+  local handoff_key = handoff and handoff.scope and (handoff.scope.identity or handoff.scope.key) or nil
+  local current = handoff_key == att.storage_scope and browser.snapshot(scope) or nil
+  if current and current.state.generation == handoff.generation then
+    -- The dock must exist before home closes. A matching failed attempt is
+    -- consumed; unrelated scopes and stale generations cannot consume it.
+    local docked, dock_err = browser.review_opened(scope, tabpage, {
+      session_generation = att.generation,
+      context = {
+        tabpage = tabpage,
+        engine_session_id = att.engine_session_id,
+        bufnr = snapshot.right_buf or snapshot.left_buf,
+      },
+    })
+    session.take_pending_handoff()
+    if not docked then
+      vim.notify("diffnotes: " .. tostring(dock_err), vim.log.levels.ERROR)
+    end
+  end
 end
 
 --- Re-read the session's buffers and re-render marks + keymaps.
@@ -99,12 +131,25 @@ local function rerender(data)
   if not data then
     return
   end
+  local attachment = session.get(data.tabpage)
+  if not attachment or (data.id and attachment.engine_session_id ~= data.id) then
+    return
+  end
   local snapshot = diff.get_session(data.tabpage)
-  if not snapshot or snapshot.kind ~= "diff" then
+  if not snapshot or snapshot.kind ~= "diff"
+      or snapshot.id ~= attachment.engine_session_id then
     return
   end
   keymaps.setup(data.tabpage, snapshot, keymap_specs())
   refresh(data.tabpage, snapshot)
+  if attachment.scope then
+    local _, err = browser.revalidate(attachment.scope, data.tabpage, {
+      session_generation = attachment.generation,
+    })
+    if err then
+      vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
+    end
+  end
 end
 
 --- Engine: the active file changed. Fires with path = nil when the queue
@@ -127,6 +172,10 @@ end
 ---@param data table ({ tabpage, ... })
 function M.on_session_close(data)
   if not data then
+    return
+  end
+  local attachment = session.get(data.tabpage)
+  if attachment and data.id and attachment.engine_session_id ~= data.id then
     return
   end
   detach(data.tabpage)

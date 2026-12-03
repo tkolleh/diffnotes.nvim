@@ -11,6 +11,7 @@ local attachments = {} -- tabpage -> attachment record
 local scopes = {} -- canonical scope key -> complete scope value
 local generations = {} -- tabpage -> last issued generation, including detached tabs
 local pending_scope = nil -- scope staged before a review opens (consumed by the next SessionOpen)
+local pending_handoff = nil -- one-shot { scope, browser_generation } for home -> dock handoff
 
 local function scope_key(scope)
   return scope and (scope.identity or scope.key) or nil
@@ -107,12 +108,42 @@ function M.take_pending_scope()
   return scope and vim.deepcopy(scope) or nil
 end
 
---- Remove every attachment, scope, generation, and pending scope (tests).
+--- Stage a home browser handoff without consuming it on unrelated sessions.
+function M.set_pending_handoff(handoff)
+  pending_handoff = handoff and vim.deepcopy(handoff) or nil
+end
+
+--- Inspect the staged handoff as a value copy.
+function M.get_pending_handoff()
+  return pending_handoff and vim.deepcopy(pending_handoff) or nil
+end
+
+--- Consume a matching handoff after its dock has been created.
+function M.take_pending_handoff()
+  local handoff = pending_handoff
+  pending_handoff = nil
+  return handoff and vim.deepcopy(handoff) or nil
+end
+
+--- Clear only the caller's own staged handoff after its opener returns.
+function M.clear_pending_handoff(expected)
+  if not expected or not pending_handoff then
+    pending_handoff = nil
+    return
+  end
+  if scope_key(pending_handoff.scope) == scope_key(expected.scope)
+      and pending_handoff.generation == expected.generation then
+    pending_handoff = nil
+  end
+end
+
+--- Remove every attachment, scope, generation, and pending opener value (tests).
 function M.reset()
   attachments = {}
   scopes = {}
   generations = {}
   pending_scope = nil
+  pending_handoff = nil
 end
 
 return M

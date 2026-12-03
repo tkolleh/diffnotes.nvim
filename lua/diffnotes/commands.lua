@@ -3,6 +3,7 @@
 --- Commands and keymaps call the same actions (diffnotes.notes); this module
 --- only owns the prompt-and-report UX around them.
 
+local browser = require("diffnotes.browser")
 local diff = require("diffnotes.diff")
 local duckdb = require("diffnotes.duckdb")
 local notes = require("diffnotes.notes")
@@ -25,6 +26,63 @@ function M.open()
   end, function()
     return diff.open_worktree()
   end)
+end
+
+--- Open/focus the scope browser. Inside a review this creates or focuses its
+--- dock; outside a review it opens the independent home browser. The plugin's
+--- bare-command routing remains unchanged until Stage 6.
+function M.browser()
+  local tab = current_tab()
+  local attachment = session.get(tab)
+  if not attachment or not attachment.scope then
+    local root, root_err = scope_mod.git_root(vim.fn.getcwd())
+    if not root then
+      vim.notify("diffnotes: " .. (root_err or "not a git repository"), vim.log.levels.ERROR)
+      return
+    end
+    local scope, scope_err = scope_mod.resolve(root)
+    if not scope then
+      vim.notify("diffnotes: " .. (scope_err or "could not resolve note scope"), vim.log.levels.ERROR)
+      return
+    end
+    local opened, err = browser.open(scope)
+    if not opened then
+      vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
+    end
+    return opened
+  end
+
+  local scope = attachment.scope
+  local previous = browser.snapshot(scope)
+  local had_home = previous and previous.state.home_visible or false
+  local opened, err = browser.open(scope, nil, {
+    context = {
+      tabpage = tab,
+      engine_session_id = attachment.engine_session_id,
+    },
+  })
+  if not opened then
+    vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
+    return
+  end
+  for _, dock in ipairs(opened.state.docks or {}) do
+    if dock.review_tab == tab then
+      return opened
+    end
+  end
+
+  local result, dock_err
+  if had_home then
+    result, dock_err = browser.dock(scope, tab)
+  else
+    -- browser.open created the initial home; transfer that new presence rather
+    -- than leaving a second copy behind in the review tab.
+    result, dock_err = browser.review_opened(scope, tab)
+  end
+  if not result then
+    vim.notify("diffnotes: " .. tostring(dock_err), vim.log.levels.ERROR)
+  end
+  return result
 end
 
 --- Report DuckDB executable/query health without opening a scope database.
@@ -157,8 +215,23 @@ open_scoped = function(resolve_scope, open_review)
     vim.notify("diffnotes: " .. (serr or "invalid revision"), vim.log.levels.ERROR)
     return
   end
+  local handoff = browser.current_handoff()
+  local scope_key = scope.identity or scope.key
+  local handoff_key = handoff and handoff.scope and (handoff.scope.identity or handoff.scope.key) or nil
+  if handoff and handoff_key == scope_key then
+    handoff.scope = vim.deepcopy(scope)
+    session.set_pending_handoff(handoff)
+  else
+    handoff = nil
+  end
+
   session.set_pending_scope(scope)
   local _, err = open_review()
+  if handoff then
+    -- Matching SessionOpen consumes it; failure or a mismatched open must not
+    -- leave a token that can redirect a later review.
+    session.clear_pending_handoff(handoff)
+  end
   if err then
     session.take_pending_scope() -- clear the staged scope if no session opened
     vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)

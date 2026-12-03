@@ -78,7 +78,7 @@ end
 
 --- Install compose-local actions. :w saves through BufWriteCmd; normal-mode
 --- <Esc> cancels. on_save(body) returns a truthy snapshot or nil, err.
----@param opts table ({ buf, group, on_save, on_cancel, report })
+---@param opts table ({ buf, group, on_save, on_cancel, report, list_win: number|fun():number })
 function M.attach(opts)
   local buf = opts.buf
   local function report_later(err)
@@ -103,7 +103,8 @@ function M.attach(opts)
         -- restore the list once :w has completely returned.
         vim.schedule(function()
           if valid_buf(buf) and (not opts.should_restore or opts.should_restore()) then
-            M.restore(buf, opts.list_win)
+            local list_win = type(opts.list_win) == "function" and opts.list_win() or opts.list_win
+            M.restore(buf, list_win)
           end
         end)
       else

@@ -93,10 +93,38 @@ function M.capture_context(context)
   local current_buf = vim.api.nvim_get_current_buf()
   if current_tab == captured.tabpage and diff.side_for_buffer(captured.tabpage, current_buf) then
     captured.bufnr = current_buf
+    captured.side = diff.side_for_buffer(captured.tabpage, current_buf)
     return captured
   end
+  captured.side = diff.side_for_buffer(captured.tabpage, captured.bufnr) or captured.side
   if not captured.bufnr then
     captured.bufnr = snapshot.right_buf or snapshot.left_buf
+    captured.side = captured.bufnr == snapshot.right_buf and "right" or "left"
+  end
+  return captured
+end
+
+--- Revalidate captured source identity after the engine replaces pane buffers.
+--- The remembered side is preserved even when its old buffer no longer exists.
+function M.refresh_context(context)
+  local captured = copy(context)
+  if not captured or not captured.tabpage then
+    return captured
+  end
+  local snapshot = diff.get_session(captured.tabpage)
+  if not snapshot or (captured.engine_session_id and snapshot.id ~= captured.engine_session_id) then
+    return captured
+  end
+  local side = diff.side_for_buffer(captured.tabpage, captured.bufnr) or captured.side
+  if side == "left" then
+    captured.bufnr = snapshot.left_buf
+    captured.side = "left"
+  elseif side == "right" then
+    captured.bufnr = snapshot.right_buf
+    captured.side = "right"
+  else
+    captured.bufnr = snapshot.right_buf or snapshot.left_buf
+    captured.side = captured.bufnr == snapshot.right_buf and "right" or "left"
   end
   return captured
 end
@@ -141,6 +169,7 @@ function M.resolve_context(context)
   if context.engine_session_id and snapshot.id ~= context.engine_session_id then
     return nil, "captured DiffBandit session is no longer active"
   end
+  context = M.refresh_context(context)
   local win, bufnr, err = context_window(context, snapshot)
   if not win then
     return nil, err
@@ -414,6 +443,130 @@ function M.jump(tabpage, note, opts)
   if att then
     marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(att.storage_scope))
   end
+  return true
+end
+
+local function target_path_matches(snapshot, t)
+  if t.kind == "file" then
+    return source_path(snapshot, snapshot.left_buf) == t.path
+      or source_path(snapshot, snapshot.right_buf) == t.path
+  end
+  local bufnr = t.side == "left" and snapshot.left_buf or snapshot.right_buf
+  return source_path(snapshot, bufnr) == t.path
+end
+
+--- True when the visible review already shows the note's complete target.
+--- Line/range checks read the target-side window, never the browser list cursor.
+function M.at_target(tabpage, note)
+  local t = note and note.target
+  local snapshot = t and diff.get_session(tabpage) or nil
+  if not snapshot or not target_path_matches(snapshot, t) then
+    return false
+  end
+  if t.kind == "file" then
+    return true
+  end
+  local bufnr = t.side == "left" and snapshot.left_buf or snapshot.right_buf
+  local win = win_for_buffer(tabpage, bufnr)
+  if not win then
+    return false
+  end
+  local line = t.kind == "line" and t.line or t.first
+  return vim.api.nvim_win_get_cursor(win)[1] == line
+end
+
+local function restore_follow_focus(origin)
+  if origin.tab and vim.api.nvim_tabpage_is_valid(origin.tab)
+      and vim.api.nvim_get_current_tabpage() ~= origin.tab then
+    pcall(vim.api.nvim_set_current_tabpage, origin.tab)
+  end
+  if origin.win and vim.api.nvim_win_is_valid(origin.win) then
+    pcall(vim.api.nvim_set_current_win, origin.win)
+    if origin.bufnr and vim.api.nvim_buf_is_valid(origin.bufnr)
+        and vim.api.nvim_win_get_buf(origin.win) ~= origin.bufnr then
+      pcall(vim.api.nvim_win_set_buf, origin.win, origin.bufnr)
+    end
+    if origin.cursor then
+      pcall(vim.api.nvim_win_set_cursor, origin.win, origin.cursor)
+    end
+  end
+end
+
+--- Follow a browser selection without focusing or replacing the originating
+--- list window. The early target check precedes all navigation and storage-free
+--- cursor updates use the public engine snapshot and existing pane windows.
+function M.follow(tabpage, note, opts)
+  opts = opts or {}
+  if opts.session_generation and not session.is_current(tabpage, opts.session_generation) then
+    return nil, "stale review generation"
+  end
+  if M.at_target(tabpage, note) then
+    return true
+  end
+
+  local t = note.target
+  local before = diff.get_session(tabpage)
+  if not before then
+    return nil, "no active DiffBandit session"
+  end
+  local before_buf = t.side == "left" and before.left_buf or before.right_buf
+  local before_path = source_path(before, before_buf)
+  local origin = {
+    tab = vim.api.nvim_get_current_tabpage(),
+    win = opts.origin_win or vim.api.nvim_get_current_win(),
+    bufnr = opts.origin_win and vim.api.nvim_win_get_buf(opts.origin_win)
+      or vim.api.nvim_get_current_buf(),
+    cursor = opts.origin_win and vim.api.nvim_win_get_cursor(opts.origin_win)
+      or vim.api.nvim_win_get_cursor(0),
+  }
+
+  local function fail(message)
+    if before_path then
+      pcall(diff.jump_to_file, tabpage, before_path)
+    end
+    restore_follow_focus(origin)
+    return nil, message
+  end
+
+  if not diff.jump_to_file(tabpage, t.path) then
+    restore_follow_focus(origin)
+    return nil, "file not in the review: " .. t.path
+  end
+  local snapshot = diff.get_session(tabpage)
+  if not snapshot then
+    return fail("session gone")
+  end
+
+  local bufnr
+  if t.kind == "file" then
+    bufnr = snapshot.right_buf or snapshot.left_buf
+  else
+    bufnr = t.side == "left" and snapshot.left_buf or snapshot.right_buf
+  end
+  if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+    return fail("pane not found for " .. tostring(t.side) .. " side")
+  end
+  local win = win_for_buffer(tabpage, bufnr)
+  if not win then
+    return fail("pane window not found in the captured review")
+  end
+
+  if t.kind ~= "file" then
+    local line = t.kind == "line" and t.line or t.first
+    if not line or line < 1 or line > vim.api.nvim_buf_line_count(bufnr) then
+      return fail(("stale location: %s line %d no longer exists"):format(t.path, line or -1))
+    end
+    local moved, move_err = pcall(vim.api.nvim_win_set_cursor, win, { line, 0 })
+    if not moved then
+      return fail(tostring(move_err))
+    end
+  end
+
+  local att = session.get(tabpage)
+  if att then
+    marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(att.storage_scope))
+  end
+  restore_follow_focus(origin)
   return true
 end
 
