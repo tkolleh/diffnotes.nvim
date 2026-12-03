@@ -29,8 +29,8 @@ function M.open()
 end
 
 --- Open/focus the scope browser. Inside a review this creates or focuses its
---- dock; outside a review it opens the independent home browser. The plugin's
---- bare-command routing remains unchanged until Stage 6.
+--- dock; outside a review it opens the independent home browser. Bare
+--- :DiffNotes uses this entry point; :DiffNotes open remains the review opener.
 function M.browser()
   local tab = current_tab()
   local attachment = session.get(tab)
@@ -134,43 +134,6 @@ function M.clear()
   if not ok then
     vim.notify("diffnotes: " .. (err or "clear failed"), vim.log.levels.ERROR)
   end
-end
-
---- List notes and jump to the selected one. Cancelling the picker is a no-op.
-function M.list()
-  local tab = current_tab()
-  local list, err = notes.list(tab)
-  if not list then
-    vim.notify("diffnotes: " .. (err or "no notes"), vim.log.levels.ERROR)
-    return
-  end
-  if #list == 0 then
-    vim.notify("diffnotes: no notes", vim.log.levels.INFO)
-    return
-  end
-  vim.ui.select(list, {
-    prompt = "DiffNotes",
-    format_item = function(note)
-      local t = note.target
-      local where
-      if t.kind == "file" then
-        where = "file " .. t.path
-      elseif t.kind == "line" then
-        where = t.side .. " line " .. t.line .. " " .. t.path
-      else
-        where = t.side .. " range " .. t.first .. "-" .. t.last .. " " .. t.path
-      end
-      return where .. " — " .. note.text:gsub("\n", " ")
-    end,
-  }, function(choice)
-    if choice == nil then
-      return -- cancelled
-    end
-    local ok, jerr = notes.jump(tab, choice)
-    if not ok then
-      vim.notify("diffnotes: " .. (jerr or "jump failed"), vim.log.levels.ERROR)
-    end
-  end)
 end
 
 --- Export the current scope's notes as Markdown to the clipboard.

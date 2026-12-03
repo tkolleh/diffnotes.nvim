@@ -51,8 +51,8 @@ file:close()
 vim.fn.chdir(tmp)
 
 require("diffnotes").setup({})
+vim.cmd("runtime plugin/diffnotes.lua")
 local browser = require("diffnotes.browser")
-local commands = require("diffnotes.commands")
 local diff = require("diffnotes.diff")
 local keyhelp = require("diffnotes.util.keyhelp")
 local model = require("diffnotes.model")
@@ -331,9 +331,10 @@ end
 -- change file, side, and line while preserving dock focus.
 diff.close()
 ok(diff.get_session(tab) == nil, "Stage 5 fixture closes the original review")
-local home = assert(browser.open(scope))
+vim.cmd("DiffNotes")
+local home = assert(browser.snapshot(scope))
 local home_buf = home.list_buf
-commands.open()
+vim.cmd("DiffNotes open")
 local handoff_tab = vim.api.nvim_get_current_tabpage()
 local handoff_attachment = session.get(handoff_tab)
 ok(handoff_attachment and handoff_attachment.storage_scope == scope.key,
@@ -353,9 +354,10 @@ assert(browser.dispatch(scope, {
 }))
 
 -- A second review of the same scope receives another dock on the same buffers.
-commands.open()
+vim.cmd("DiffNotes open")
 local second_tab = vim.api.nvim_get_current_tabpage()
-local second_opened = assert(commands.browser())
+vim.cmd("DiffNotes")
+local second_opened = assert(browser.snapshot(scope))
 ok(second_opened.list_buf == home_buf and #second_opened.state.docks == 2,
   "two real review tabs share one browser and list buffer")
 vim.api.nvim_set_current_tabpage(handoff_tab)
@@ -472,8 +474,9 @@ ok(preserved.state.lifecycle == "open" and #preserved.state.docks == 0
   and not preserved.state.home_visible,
   "review close preserves notes, scope, generation, buffers, and unsaved draft")
 
-commands.open()
-local reopened_dock = assert(commands.browser())
+vim.cmd("DiffNotes open")
+vim.cmd("DiffNotes")
+local reopened_dock = assert(browser.snapshot(scope))
 ok(reopened_dock.list_buf == home_buf and reopened_dock.compose_buf == home.compose_buf
   and reopened_dock.state.draft.body == "live unsaved\ndraft body"
   and #reopened_dock.state.ordered_notes == 2

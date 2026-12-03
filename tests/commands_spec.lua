@@ -50,15 +50,24 @@ describe("diffnotes command diagnostics surface", function()
     assert.are.same(1, calls.file)
   end)
 
-  it("leaves bare :DiffNotes on the legacy opener until the browser command stage", function()
+  -- obligation: surface-actor.DiffNotesCommands
+  -- obligation: surface-provides.DiffNotesCommands
+  it("routes bare :DiffNotes to the browser rather than the legacy diff opener", function()
     vim.cmd("DiffNotes")
+    assert.are.same(1, calls.browser)
+    assert.is_nil(calls.open)
+  end)
+
+  it("keeps explicit :DiffNotes open on the review opener", function()
+    vim.cmd("DiffNotes open")
     assert.are.same(1, calls.open)
     assert.is_nil(calls.browser)
   end)
 
-  it("retains list until the browser command stage", function()
+  it("rejects the removed list subcommand instead of invoking the picker", function()
     vim.cmd("DiffNotes list")
-    assert.are.same(1, calls.list)
-    assert.are.same({}, notifications)
+    assert.is_nil(calls.list)
+    assert.are.same(1, #notifications)
+    assert.matches("unknown subcommand: list", notifications[1].message)
   end)
 end)

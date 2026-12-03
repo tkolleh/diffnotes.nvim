@@ -60,6 +60,8 @@ describe("diffnotes browser review opener handoff", function()
         notifications[#notifications + 1] = message
       end,
     }))
+    vim.g.loaded_diffnotes = nil
+    vim.cmd("runtime plugin/diffnotes.lua")
     package.loaded["diffbandit"] = {
       get_session = function(tab)
         return snapshots[tab or vim.api.nvim_get_current_tabpage()]
@@ -95,12 +97,14 @@ describe("diffnotes browser review opener handoff", function()
     session.reset()
     store.reset()
     package.loaded["diffbandit"] = nil
+    pcall(vim.api.nvim_del_user_command, "DiffNotes")
+    vim.g.loaded_diffnotes = nil
     vim.cmd("silent! tabonly")
   end)
 
-  it("hands off through the worktree opener and clears the one-shot token", function()
+  it("hands off through explicit :DiffNotes open and clears the one-shot token", function()
     diff.open_worktree = open_engine_session
-    commands.open()
+    vim.cmd("DiffNotes open")
 
     local current = browser.snapshot(scope)
     assert.is_false(current.state.home_visible)
@@ -108,6 +112,40 @@ describe("diffnotes browser review opener handoff", function()
     assert.are.same(opened.list_buf, current.list_buf)
     assert.are.same(current.docks[1].list_win, vim.api.nvim_get_current_win())
     assert.is_nil(session.get_pending_handoff())
+  end)
+
+  it("creates a standalone home through bare :DiffNotes outside a review", function()
+    browser.reset()
+    vim.cmd("DiffNotes")
+
+    local current = browser.snapshot(scope)
+    assert.is_not_nil(current)
+    assert.is_true(current.state.home_visible)
+    assert.are.same({}, current.state.docks)
+    assert.are.same(current.list_win, vim.api.nvim_get_current_win())
+    assert.is_nil(session.get(vim.api.nvim_get_current_tabpage()))
+  end)
+
+  it("docks through bare :DiffNotes while preserving an existing home", function()
+    local review = open_engine_session()
+    vim.cmd("DiffNotes")
+
+    local current = browser.snapshot(scope)
+    assert.is_true(current.state.home_visible)
+    assert.are.same(1, #current.state.docks)
+    assert.are.same(review.tabpage, current.state.docks[1].review_tab)
+    assert.are.same(opened.list_buf, current.list_buf)
+  end)
+
+  it("transfers a reopened home into a dock when no home was previously visible", function()
+    browser.close(scope)
+    local review = open_engine_session()
+    vim.cmd("DiffNotes")
+
+    local current = browser.snapshot(scope)
+    assert.is_false(current.state.home_visible)
+    assert.are.same(1, #current.state.docks)
+    assert.are.same(review.tabpage, current.state.docks[1].review_tab)
   end)
 
   it("uses the same handoff path for revision openers", function()

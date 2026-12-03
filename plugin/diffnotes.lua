@@ -9,7 +9,9 @@ local commands = require("diffnotes.commands")
 vim.api.nvim_create_user_command("DiffNotes", function(args)
   local sub = args.fargs[1]
   local range = (args.range and args.range > 0) and { first = args.line1, last = args.line2 } or nil
-  if sub == nil or sub == "open" then
+  if sub == nil then
+    commands.browser()
+  elseif sub == "open" then
     commands.open()
   elseif sub == "add" then
     commands.add(range)
@@ -19,8 +21,6 @@ vim.api.nvim_create_user_command("DiffNotes", function(args)
     commands.diagnostics()
   elseif sub == "clear" then
     commands.clear()
-  elseif sub == "list" then
-    commands.list()
   elseif sub == "export" then
     commands.export()
   elseif sub == "close" then

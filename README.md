@@ -14,7 +14,8 @@ then lets you find and export them:
   (destination) pane of a diff.
 - **Persistence** scoped to the project, branch or revision mode, and full
   resolved Git object IDs, stored in DuckDB independently of any other plugin.
-- **List and jump** to a saved note, landing on the same file, pane, and line.
+- **Browse, edit, resolve, and jump** from a notes browser, landing on the same
+  file, pane, and line.
 - **Markdown export** for sharing or pasting into a review.
 
 DiffBandit is the diff engine: it owns files, buffers, editing, and navigation.
@@ -24,19 +25,43 @@ does not re-implement diffing.
 ## Implemented so far
 
 - Note model, target resolution, and deterministic Markdown export (pure, tested).
-- A DiffBandit adapter and worktree attachment: `:DiffNotes open`, then
-  `:DiffNotes add`, `:'<,'>DiffNotes add`, or `:DiffNotes file` to write notes.
+- Bare `:DiffNotes` opens or focuses the scope's notes browser. Outside a review
+  it opens a standalone home browser; inside a review it creates or focuses that
+  tab's dock. `:DiffNotes open` explicitly opens a worktree review and preserves
+  the home-to-dock handoff.
+- `:DiffNotes add`, `:'<,'>DiffNotes add`, and `:DiffNotes file` remain quick-add
+  commands for pane-anchored notes.
 - Notes render as extmarks on the correct pane, independently left and right,
   and detach cleanly on close, file switch, or tab switch.
 - Durable DuckDB persistence scoped to the branch and resolved HEAD commit,
   with `:DiffNotes clear` as the only explicit reset. Notes and their scope
   survive review close and same-commit reopen.
-- `:DiffNotes list` to pick a note and jump to it, and `:DiffNotes export` to
-  copy the review as Markdown.
+- `:DiffNotes export` copies the review as Markdown.
 - `:DiffNotes diagnostics` for a read-only DuckDB executable and query health check.
 - `:DiffNotes commit|range|merge-base` for single-commit, direct-range, and
   fork-point reviews. Revision scopes are pinned to resolved commits, so a
   review is a stable snapshot of a specific comparison.
+
+## Notes browser
+
+The list has buffer-local normal-mode mappings: `i` add, `e` edit, `d` delete
+with confirmation, `<CR>` jump, `<Space>` toggle resolved, `p` toggle
+same-target detail, `R` reload, `q` close the browser, and `g?` show live help.
+Compose starts in Insert mode; `:w` saves through `BufWriteCmd`, and normal-mode
+`<Esc>` cancels without writing. Empty saves leave the draft open.
+
+Docking and cursor-follow are enabled by default. Follow waits 150 ms, runs only
+in the actual focused dock list, and never reads DuckDB on cursor movement:
+
+```lua
+require("diffnotes").setup({
+  browser = {
+    dock = true,
+    follow = true,
+    follow_debounce_ms = 150,
+  },
+})
+```
 
 ## Requirements
 

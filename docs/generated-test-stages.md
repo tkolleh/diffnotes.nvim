@@ -1,10 +1,10 @@
 # Generated Notes Browser Test Staging
 
-The Allium propagation produced 147 obligation markers. Through Stage 5, 145 are
-active in the Plenary suite and 2 remain isolated under `tests-future/stage6/`,
-which is deliberately ignored and outside Plenary discovery. No generated assertion
-was removed or weakened. The original mixed browser spec was split only at test-case
-boundaries so its Stage 3, Stage 4, and Stage 5 behavior could turn red independently.
+The Allium propagation produced 147 obligation markers. With Stage 6 complete,
+all 147 are active in the Plenary suite and 0 remain preserved under
+`tests-future/`. No generated assertion was removed or weakened. The original
+mixed browser spec was split only at test-case boundaries so its Stage 3,
+Stage 4, and Stage 5 behavior could turn red independently.
 
 ## Activation rule
 
@@ -22,6 +22,6 @@ Stage 4 and Stage 5 specs.
 | 5 | `tests-future/stage5/browser_dock_spec.lua`, `tests-future/stage5/browser_follow_spec.lua`, `tests-future/stage5/config_spec.lua` | 42 | Activate all three under `tests/`. Dock disposal coverage stays here because it requires a real dock transition. |
 | 6 | `tests-future/stage6/commands_spec.lua` | 2 | Merge its bare-browser and removed-list cases into the active `tests/commands_spec.lua`; retain the Stage 0 diagnostics and add/file cases. Remove only the two temporary compatibility cases that assert bare-open and retained-list behavior. |
 
-Only the two Stage 6 command markers remain preserved. The two Stage 0
-compatibility command cases have no obligation markers and intentionally prevent the
-Stage 6 command rerouting from landing early.
+Final audit: 147 active markers, 0 preserved markers. The two temporary Stage 0
+compatibility cases were removed only when bare-browser and removed-list behavior
+landed; diagnostics and add/file coverage remain active.
