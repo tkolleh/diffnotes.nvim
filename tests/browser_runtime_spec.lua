@@ -140,6 +140,26 @@ describe("diffnotes.browser Neovim runtime", function()
     end
   end)
 
+  it("renders each note's own origin sha in the list even when it differs from the viewer scope", function()
+    local scope = h.scope()
+    local mine = h.note(scope, "mine", 300)
+    local other_branch = h.note(scope, "other-branch", 200)
+    other_branch.branch_name = "feature"
+    other_branch.commit_sha = "7777aaa"
+    other_branch.commit_oid = string.rep("7", 40)
+    local no_origin = h.note(scope, "no-origin", 100)
+    no_origin.branch_name = nil
+    no_origin.commit_sha = nil
+    no_origin.commit_oid = nil
+    local opened = open_with_notes(scope, { mine, other_branch, no_origin })
+
+    local lines = vim.api.nvim_buf_get_lines(opened.list_buf, 0, -1, false)
+    assert.is_not_nil(lines[2]:find(scope.commit_sha, 1, true))
+    assert.is_not_nil(lines[3]:find("7777aaa", 1, true))
+    assert.is_nil(lines[3]:find(scope.commit_sha, 1, true))
+    assert.is_not_nil(lines[4]:find("(?)", 1, true))
+  end)
+
   it("paints resolved rows with byte-correct DiffNotesResolved extmarks", function()
     local note = h.note(scope, "resolved", 100)
     note.text = "é🙂 resolved"

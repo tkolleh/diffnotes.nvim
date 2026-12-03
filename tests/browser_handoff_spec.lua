@@ -173,7 +173,7 @@ describe("diffnotes browser review opener handoff", function()
     assert.is_not_nil(notifications[#notifications]:find("handoff window failed", 1, true))
   end)
 
-  it("does not consume home for a mismatched review scope", function()
+  it("does not consume home for a review of a different project", function()
     local other = h.scope("other-scope")
     scope_mod.resolve = function()
       return vim.deepcopy(other)
@@ -185,6 +185,27 @@ describe("diffnotes browser review opener handoff", function()
     assert.are.same({}, browser.snapshot(scope).state.docks)
     assert.is_nil(browser.snapshot(other))
     assert.is_nil(session.get_pending_handoff())
+  end)
+
+  it("hands home to a review of the same project on another branch", function()
+    local other_branch = vim.deepcopy(scope)
+    other_branch.label = "feature"
+    other_branch.branch_name = "feature"
+    other_branch.commit_sha = "7777aaa"
+    other_branch.short_sha = "7777aaa"
+    other_branch.commit_oid = string.rep("7", 40)
+    scope_mod.resolve = function()
+      return vim.deepcopy(other_branch)
+    end
+    diff.open_worktree = open_engine_session
+    commands.open()
+
+    local current = browser.snapshot(scope)
+    assert.is_false(current.state.home_visible)
+    assert.are.same(1, #current.state.docks)
+    assert.are.same(opened.list_buf, current.list_buf)
+    assert.is_nil(session.get_pending_handoff())
+    assert.are.same("feature", session.get(vim.api.nvim_get_current_tabpage()).scope_label)
   end)
 
   it("ignores stale session ids and revalidates through file and queue hooks", function()

@@ -1,6 +1,6 @@
 --- diffnotes.session — session coordinator.
 ---
---- Tracks attachments per tabpage and complete scopes per canonical scope key.
+--- Tracks attachments per tabpage and complete scopes per canonical project key.
 --- Detaching a review removes only its attachment; scope values and monotonic
 --- generation counters survive. Getters return deep value copies so callers
 --- cannot mutate live state and stale completions cannot become current again.

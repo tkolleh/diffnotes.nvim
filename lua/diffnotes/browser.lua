@@ -1,10 +1,13 @@
---- diffnotes.browser — scope-keyed notes list and compose scratch buffers.
+--- diffnotes.browser — project-shared notes list and compose scratch buffers.
 ---
 --- The pure transition is the browser's actual event dispatch core. Neovim
 --- buffers, windows, namespaces, autocmds, and load callbacks live in a private
 --- adapter; they never enter the pure state. Durable mutations run through
 --- notes/store before their pure completion is published. Home/dock windows and
 --- debounced follow use the same transition core as compose and manual actions.
+--- One runtime per canonical project key is shared by the home window and every
+--- dock/review tab of that project; review origin metadata stays on the scope
+--- value for note creation only, never for visibility.
 
 local compose = require("diffnotes.compose")
 local config_mod = require("diffnotes.config")
@@ -30,16 +33,19 @@ local function scope_key(scope)
   return scope and (scope.identity or scope.key) or nil
 end
 
-local function scope_short_sha(scope)
-  return scope and (scope.short_sha or scope.commit_sha) or nil
+--- The review origin captured for new notes from the runtime's current scope.
+--- Origin fields are informational only; an absent value leaves them nil.
+local function scope_origin(scope)
+  return {
+    branch_name = scope and scope.branch_name or nil,
+    commit_oid = scope and scope.commit_oid or nil,
+    commit_sha = scope and scope.commit_sha or nil,
+  }
 end
 
 local function validate_scope(scope)
   if type(scope) ~= "table" or not scope_key(scope) or scope_key(scope) == "" then
     return "browser open requires a scope with a non-empty identity"
-  end
-  if not scope_short_sha(scope) or scope_short_sha(scope) == "" then
-    return "browser scope requires short_sha metadata"
   end
   return nil
 end
@@ -107,10 +113,9 @@ local function project_notes(scope, notes)
       owned.scope = key
     end
     if owned.scope ~= key then
-      return nil, ("note %s belongs to scope %s, not %s"):format(
+      return nil, ("note %s belongs to project %s, not %s"):format(
         tostring(owned.id or index), tostring(owned.scope), tostring(key))
     end
-    owned.short_sha = owned.short_sha or scope_short_sha(scope)
     projected[index] = owned
   end
   return M.order_notes(projected)
@@ -133,14 +138,8 @@ local function target_label(target)
 end
 
 local function note_short_sha(note)
-  if note.short_sha ~= nil then
-    return tostring(note.short_sha)
-  end
-  if type(note.scope) == "table" then
-    local sha = scope_short_sha(note.scope)
-    if sha ~= nil then
-      return tostring(sha)
-    end
+  if note.commit_sha ~= nil then
+    return tostring(note.commit_sha)
   end
   return "?"
 end
@@ -206,7 +205,7 @@ end
 
 local function owned_note_error(state, note)
   if type(note) ~= "table" or note.scope ~= scope_key(state.scope) then
-    return "note does not belong to this browser scope"
+    return "note does not belong to this browser's project"
   end
   if not model.is_note(note) then
     return "note is invalid"
@@ -454,7 +453,9 @@ function M.transition(state, event)
         return failure(note_err)
       end
       note.scope = scope_key(next_state.scope)
-      note.short_sha = scope_short_sha(next_state.scope)
+      note.branch_name = next_state.scope.branch_name
+      note.commit_oid = next_state.scope.commit_oid
+      note.commit_sha = next_state.scope.commit_sha
       note.created_at = event.now
       note.modified_at = nil
       note.resolved = false
@@ -674,7 +675,7 @@ end
 
 -- Neovim runtime -------------------------------------------------------------
 
-local runtimes = {} -- canonical scope key -> runtime UI adapter
+local runtimes = {} -- canonical project key -> runtime UI adapter
 
 local function default_load(key, callback)
   local notes, err = store.load(key)
@@ -783,7 +784,7 @@ local function snapshot(runtime)
   }
 end
 
---- Return a value snapshot of a scope's runtime, without dependencies or live
+--- Return a value snapshot of a project's runtime, without dependencies or live
 --- mutable note/state tables. Buffer and window handles are scalar identities.
 ---@param scope table|string
 ---@return table|nil
@@ -1256,10 +1257,12 @@ local function prepare_mutation(runtime, event)
 
   local draft = runtime.state.draft
   local body = event.body ~= nil and event.body or draft.body
+  prepared.origin = scope_origin(runtime.state.scope)
   local candidate, err = runtime.deps.build_target(runtime.key, body, draft.anchor, {
     id = event.note_id,
     author = event.author,
     now = event.now,
+    origin = prepared.origin,
   })
   if not candidate then
     return nil, err
@@ -1293,6 +1296,7 @@ local function dispatch_mutation(runtime, event)
         id = prepared.note_id,
         author = prepared.author,
         now = prepared.now,
+        origin = prepared.origin,
       })
   elseif event.kind == "save_edit" then
     called, stored, mutation_err = pcall(runtime.deps.update, runtime.key,
@@ -1373,7 +1377,7 @@ function M.dispatch(scope, event)
   local key = scope_key(scope)
   local runtime = key and runtimes[key] or nil
   if not runtime then
-    return failure("no browser for scope: " .. tostring(key))
+    return failure("no browser for project: " .. tostring(key))
   end
   return dispatch_runtime(runtime, event)
 end
@@ -1381,7 +1385,7 @@ end
 --- Re-project an open browser from the cached store after an external durable
 --- mutation such as a quick-add. Cache-only: it never loads or writes storage.
 --- A missing, closed, or disposed browser is a silent no-op.
----@param scope table|string
+---@param scope table|string project key or scope value
 ---@return table|nil snapshot
 ---@return string|nil error
 function M.notes_changed(scope)
@@ -1406,7 +1410,7 @@ function M.selected_note(scope, win)
   local key = scope_key(scope)
   local runtime = key and runtimes[key] or nil
   if not runtime or runtime.state.lifecycle ~= "open" then
-    return failure("no open browser for scope: " .. tostring(key))
+    return failure("no open browser for project: " .. tostring(key))
   end
   if not win or win == 0 then
     win = vim.api.nvim_get_current_win()
@@ -2031,9 +2035,9 @@ local function install_autocmds(runtime)
   })
 end
 
---- Open, focus, or reopen a scope's browser. The initial projection comes from
+--- Open, focus, or reopen a project's browser. The initial projection comes from
 --- store.for_project when notes is nil; only the load effect reads durable
---- storage. opts.load(scope_key, callback) supports synchronous or deferred
+--- storage. opts.load(project_key, callback) supports synchronous or deferred
 --- adapters; callback receives (notes|nil, err|nil). opts.context is opaque
 --- captured diff context retained for later compose/jump stages, never resolved
 --- during render.
@@ -2132,7 +2136,7 @@ local function review_event(runtime, kind, review_tab, opts)
   opts = opts or {}
   local owner = dock_owner(review_tab)
   if kind ~= "review_window_changed" and owner and owner ~= runtime.key then
-    return failure("review tab already has a dock for scope: " .. tostring(owner))
+    return failure("review tab already has a dock for project: " .. tostring(owner))
   end
   local attachment = session.get(review_tab)
   return dispatch_runtime(runtime, {
@@ -2149,7 +2153,7 @@ end
 function M.review_opened(scope, review_tab, opts)
   local runtime = runtimes[scope_key(scope)]
   if not runtime then
-    return failure("no browser for scope: " .. tostring(scope_key(scope)))
+    return failure("no browser for project: " .. tostring(scope_key(scope)))
   end
   return review_event(runtime, "review_opened", review_tab, opts)
 end
@@ -2157,7 +2161,7 @@ end
 function M.dock(scope, review_tab, opts)
   local runtime = runtimes[scope_key(scope)]
   if not runtime then
-    return failure("no browser for scope: " .. tostring(scope_key(scope)))
+    return failure("no browser for project: " .. tostring(scope_key(scope)))
   end
   return review_event(runtime, "dock", review_tab, opts)
 end

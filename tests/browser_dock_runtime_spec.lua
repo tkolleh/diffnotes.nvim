@@ -104,7 +104,7 @@ describe("diffnotes browser Stage 5 dock runtime", function()
     assert.are.same(opened.list_buf, vim.api.nvim_win_get_buf(dock_snapshot(tab1).list_win))
   end)
 
-  it("does not let another scope claim an already-docked review tab", function()
+  it("does not let another project claim an already-docked review tab", function()
     local tab = new_review("owned-tab", "left")
     assert(browser.dock(scope, tab))
     local other = h.scope("other-dock-runtime")

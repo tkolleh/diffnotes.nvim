@@ -17,7 +17,7 @@ describe("diffnotes.browser jump", function()
   -- obligation: rule-failure.JumpingToNote.1
   -- obligation: rule-failure.JumpingToNote.2
   -- obligation: surface-provides.NotesBrowserView
-  it("rejects jumps for a closed browser or a note outside its scope", function()
+  it("rejects jumps for a closed browser or a note from another project", function()
     local scope = h.scope()
     local note = h.note(scope, "a", 100)
     local state = h.open(scope, { note })

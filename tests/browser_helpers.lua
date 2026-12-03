@@ -14,6 +14,7 @@ function H.scope(key, branch)
     branch_name = branch,
     commit_sha = "3fe8d1w",
     short_sha = "3fe8d1w",
+    commit_oid = string.rep("3", 40),
     pinned = false,
   }
 end
@@ -21,7 +22,9 @@ end
 function H.note(scope, id, created_at, target)
   local n = model.note(id, "alice", "note " .. id, target or model.target_line("a.lua", "left", 4))
   n.scope = scope.key
-  n.short_sha = scope.short_sha
+  n.branch_name = scope.branch_name
+  n.commit_oid = scope.commit_oid
+  n.commit_sha = scope.commit_sha
   n.created_at = created_at or 100
   n.modified_at = nil
   n.resolved = false

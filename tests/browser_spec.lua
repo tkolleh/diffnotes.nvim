@@ -16,7 +16,8 @@ describe("diffnotes.browser presentation", function()
   end)
 
   -- obligation: contract-signature.NoteListPresentation.row_text
-  it("formats file, line, and range rows with the scope sha and dotted truncation", function()
+  -- obligation: invariant.TargetAndOriginRowFormat
+  it("formats file, line, and range rows with the note's own origin sha and dotted truncation", function()
     local scope = h.scope()
     local line = h.note(scope, "line", 100)
     line.text = "a very long comment that cannot fit"
@@ -26,6 +27,33 @@ describe("diffnotes.browser presentation", function()
     assert.are.same("4 (3fe8d1w): a very lo...", browser.row_text(line, 25))
     assert.are.same("3-8 (3fe8d1w): note range", browser.row_text(range, 80))
     assert.are.same("- (3fe8d1w): note file", browser.row_text(file, 80))
+  end)
+
+  -- obligation: invariant.TargetAndOriginRowFormat
+  it("renders the documented ? fallback when a note has no origin sha", function()
+    local scope = h.scope()
+    local note = h.note(scope, "line", 100)
+    note.commit_sha = nil
+    note.branch_name = nil
+    note.commit_oid = nil
+
+    assert.are.same("4 (?): note line", browser.row_text(note, 80))
+    local range = h.note(scope, "range", 100, require("diffnotes.model").target_range("a.lua", "right", 3, 8))
+    range.commit_sha = nil
+    assert.are.same("3-8 (?): note range", browser.row_text(range, 80))
+    local file = h.note(scope, "file", 100, require("diffnotes.model").target_file("a.lua"))
+    file.commit_sha = nil
+    assert.are.same("- (?): note file", browser.row_text(file, 80))
+  end)
+
+  -- obligation: invariant.TargetAndOriginRowFormat
+  it("renders each note's own origin sha even when it differs from the viewer's review", function()
+    local scope = h.scope()
+    local note = h.note(scope, "line", 100)
+    note.commit_sha = "aaaa111"
+    note.branch_name = "feature"
+
+    assert.are.same("4 (aaaa111): note line", browser.row_text(note, 80))
   end)
 
   -- obligation: contract-signature.NoteListPresentation.row_strikethrough
@@ -45,9 +73,9 @@ describe("diffnotes.browser opening and loading", function()
   -- obligation: entity-fields.NotesBrowser
   -- obligation: entity-optional.NotesBrowser.pending_follow
   -- obligation: entity-optional.NotesBrowser.follow_due_at
-  -- obligation: entity-relationship.NoteScope.browsers
+  -- obligation: entity-relationship.Project.browsers
   -- obligation: surface-exposure.NotesBrowserView
-  it("creates the complete open state for a scope and requests its persisted notes", function()
+  it("creates the complete open state for a project and requests its persisted notes", function()
     local scope = h.scope()
     local note = h.note(scope, "a", 100)
     local state, result = h.open(scope, { note })
@@ -70,8 +98,8 @@ describe("diffnotes.browser opening and loading", function()
   -- obligation: rule-failure.OpeningNotesBrowser.1
   -- obligation: rule-success.FocusingOpenNotesBrowser
   -- obligation: rule-failure.ReopeningNotesBrowser.2
-  -- obligation: invariant.OneBrowserPerScope
-  it("focuses an already-open scope browser instead of creating or reloading it", function()
+  -- obligation: invariant.OneBrowserPerProject
+  it("focuses an already-open project browser instead of creating or reloading it", function()
     local scope = h.scope()
     local state = h.open(scope)
     local result, err = browser.transition(state, { kind = "open", scope = scope, notes = {} })
@@ -84,7 +112,7 @@ describe("diffnotes.browser opening and loading", function()
 
   -- obligation: rule-success.ReopeningNotesBrowser
   -- obligation: rule-failure.FocusingOpenNotesBrowser.2
-  it("reopens a closed scope browser with a fresh generation and projection", function()
+  it("reopens a closed project browser with a fresh generation and projection", function()
     local scope = h.scope()
     local state = h.open(scope)
     state.lifecycle = "closed"
@@ -102,8 +130,8 @@ describe("diffnotes.browser opening and loading", function()
 
   -- obligation: rule-success.ApplyingLoadedNotes
   -- obligation: rule-success.RefreshingOpenBrowsers
-  -- obligation: invariant.NotesBrowser.OpenBrowserRowsMatchScope
-  it("applies loaded and changed notes as a complete scope projection", function()
+  -- obligation: invariant.NotesBrowser.OpenBrowserRowsMatchProject
+  it("applies loaded and changed notes as a complete project projection", function()
     local scope = h.scope()
     local state = h.open(scope)
     local older = h.note(scope, "b", 100)
@@ -134,6 +162,41 @@ describe("diffnotes.browser opening and loading", function()
     local state = h.open(h.scope())
     state.lifecycle = "closed"
     h.reject(state, { kind = "reload" })
+  end)
+
+  -- obligation: rule-success.OpeningNotesBrowser
+  it("opens a project scope without review origin metadata", function()
+    local bare = { identity = "no-origin-project", key = "no-origin-project" }
+    local state = h.open(bare)
+    assert.are.same("open", state.lifecycle)
+    assert.are.same("no-origin-project", state.scope.key)
+  end)
+
+  -- obligation: invariant.NotesBrowser.OpenBrowserRowsMatchProject
+  it("accepts a same-project note whose origin branch and commit differ from the viewer's review", function()
+    local scope = h.scope()
+    local note = h.note(scope, "a", 100)
+    note.branch_name = "feature"
+    note.commit_sha = "aaaa111"
+    note.commit_oid = string.rep("a", 40)
+
+    local state = h.open(scope, { note })
+    assert.are.same(1, #state.ordered_notes)
+    assert.are.same("a", state.ordered_notes[1].id)
+    assert.are.same("aaaa111", state.ordered_notes[1].commit_sha)
+  end)
+
+  -- obligation: rule-failure.OpeningNotesBrowser.1
+  it("rejects a note that belongs to another project", function()
+    local scope = h.scope()
+    local foreign = h.note(h.scope("other-project"), "a", 100)
+    local result, err = browser.transition(nil, {
+      kind = "open",
+      scope = scope,
+      notes = { foreign },
+    })
+    assert.is_nil(result)
+    assert.matches("belongs to project other%-project", err)
   end)
 end)
 
@@ -183,8 +246,8 @@ describe("diffnotes.browser disposal and scope reset", function()
     h.reject(state, { kind = "wipeout" })
   end)
 
-  -- obligation: rule-success.ClearingConfirmedScope
-  it("clears only confirmed scope notes while preserving the browser and scope identity", function()
+  -- obligation: rule-success.ClearingConfirmedProject
+  it("clears only confirmed project notes while preserving the browser and project identity", function()
     local scope = h.scope()
     local note = h.note(scope, "a", 100)
     local state = h.open(scope, { note })

@@ -102,6 +102,11 @@ describe("diffnotes browser Stage 4 runtime", function()
     assert.are.same(scope.key, added.scope)
     assert.is_nil(added.modified_at)
     assert.is_false(added.resolved)
+    -- New notes stamp the runtime scope's origin on the pure note and the
+    -- durable write; origin is informational and never keys storage.
+    assert.are.same(scope.branch_name, added.branch_name)
+    assert.are.same(scope.commit_oid, added.commit_oid)
+    assert.are.same(scope.commit_sha, added.commit_sha)
   end)
 
   it("captures the fallback diff target before compose takes focus", function()
@@ -147,6 +152,10 @@ describe("diffnotes browser Stage 4 runtime", function()
     assert.are.same(existing.target, updated.target)
     assert.is_not_nil(updated.modified_at)
     assert.is_nil(browser.snapshot(scope).state.draft)
+    -- Edit preserves origin fields.
+    assert.are.same(existing.branch_name, updated.branch_name)
+    assert.are.same(existing.commit_oid, updated.commit_oid)
+    assert.are.same(existing.commit_sha, updated.commit_sha)
   end)
 
   it("cancels with normal-mode Esc without calling storage", function()
@@ -369,10 +378,15 @@ describe("diffnotes browser Stage 4 runtime", function()
     assert.is_true(resolved.resolved)
     assert.is_not_nil(resolved.modified_at)
     assert.is_true(browser.snapshot(scope).state.ordered_notes[1].resolved)
+    -- Resolve preserves origin fields.
+    assert.are.same(existing.branch_name, resolved.branch_name)
+    assert.are.same(existing.commit_oid, resolved.commit_oid)
+    assert.are.same(existing.commit_sha, resolved.commit_sha)
 
     invoke(opened.list_buf, "<Space>")
     assert.is_false(store.for_project(scope.key)[1].resolved)
     assert.is_false(browser.snapshot(scope).state.ordered_notes[1].resolved)
+    assert.are.same(existing.commit_sha, store.for_project(scope.key)[1].commit_sha)
   end)
 
   it("preserves selection by note id when an edit changes recency order", function()
