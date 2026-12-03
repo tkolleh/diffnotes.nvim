@@ -13,7 +13,7 @@ vim.fn.mkdir(data_dir, "p")
 local scope = "restart-test"
 vim.env.DIFFNOTES_DATA_DIR = data_dir
 
-local storage = require("diffnotes.storage")
+local store = require("diffnotes.store")
 local model = require("diffnotes.model")
 
 local note = {
@@ -23,9 +23,33 @@ local note = {
   target = model.target_line("a.txt", "left", 2),
   created_at = 12345,
 }
-local ok, err = storage.insert(scope, note)
-if not ok then
+local added, err = store.add(scope, note)
+if not added then
   error("write failed: " .. tostring(err))
+end
+added.text = "edited before restart"
+added.modified_at = 12350
+local updated, update_err = store.update(scope, added)
+if not updated then
+  error("update failed: " .. tostring(update_err))
+end
+local resolved, resolve_err = store.resolve(scope, "fixed-id", true, 12360)
+if not resolved then
+  error("resolve failed: " .. tostring(resolve_err))
+end
+local removed, remove_err = store.add(scope, {
+  id = "deleted-id",
+  author = "tester",
+  text = "deleted before restart",
+  target = model.target_file("a.txt"),
+  created_at = 12340,
+})
+if not removed then
+  error("second write failed: " .. tostring(remove_err))
+end
+local deleted, delete_err = store.delete(scope, "deleted-id")
+if not deleted then
+  error("delete failed: " .. tostring(delete_err))
 end
 
 -- A fresh Neovim process reads it back.

@@ -1,20 +1,20 @@
 --- diffnotes.storage — DuckDB repository.
 ---
---- Resolves the DB path for a scope key, bootstraps the schema, and maps notes
---- to and from rows. Only this module and diffnotes.duckdb touch DuckDB. SQL
---- NULL is decoded back to absence (nil), never a sentinel value.
+--- Resolves the DB path for a scope key, bootstraps or migrates the schema, and
+--- maps notes to and from rows. Only this module and diffnotes.duckdb touch
+--- DuckDB. SQL NULL is decoded back to absence (nil), never a sentinel value.
 
 local duckdb = require("diffnotes.duckdb")
 local model = require("diffnotes.model")
 
 local M = {}
 
-local SCHEMA_VERSION = "1"
+local SCHEMA_VERSION = "2"
 
-local ensured = {} -- db_path -> true after successful schema creation/validation
+local ensured = {} -- db_path -> true after successful schema creation/migration/validation
 
-local SCHEMA = table.concat({
-  "CREATE TABLE IF NOT EXISTS notes (",
+local CREATE_V2 = table.concat({
+  "CREATE TABLE notes (",
   "  id TEXT PRIMARY KEY,",
   "  author TEXT NOT NULL,",
   "  text TEXT NOT NULL,",
@@ -23,11 +23,22 @@ local SCHEMA = table.concat({
   "  side TEXT,",
   "  start_line INTEGER,",
   "  end_line INTEGER,",
-  "  created_at INTEGER NOT NULL",
+  "  created_at BIGINT NOT NULL,",
+  "  modified_at BIGINT,",
+  "  resolved BOOLEAN NOT NULL DEFAULT FALSE",
   ");",
-  "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-  "INSERT INTO meta (key, value) VALUES ('schema_version', '"
-    .. SCHEMA_VERSION .. "') ON CONFLICT (key) DO NOTHING;",
+  "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+  "INSERT INTO meta (key, value) VALUES ('schema_version', '2')",
+  "ON CONFLICT (key) DO UPDATE SET value = excluded.value;",
+}, "\n")
+
+local MIGRATE_V1_TO_V2 = table.concat({
+  "BEGIN TRANSACTION;",
+  "ALTER TABLE notes ADD COLUMN modified_at BIGINT;",
+  "ALTER TABLE notes ADD COLUMN resolved BOOLEAN NOT NULL DEFAULT FALSE;",
+  "INSERT INTO meta (key, value) VALUES ('schema_version', '2')",
+  "ON CONFLICT (key) DO UPDATE SET value = excluded.value;",
+  "COMMIT;",
 }, "\n")
 
 --- Base directory for DiffNotes databases. Tests override via DIFFNOTES_DATA_DIR.
@@ -43,8 +54,26 @@ function M.path_for(scope_key)
   return M.base_dir() .. "/" .. scope_key .. ".db"
 end
 
+--- Read and validate the stored schema version without modifying the database.
+---@param path string
+---@return string|nil version
+---@return string|nil error
+local function schema_version(path)
+  local rows, err = duckdb.query(path, "SELECT value FROM meta WHERE key = 'schema_version'", { readonly = true })
+  if not rows then
+    return nil, "failed to read schema version: " .. tostring(err)
+  end
+  if #rows == 0 then
+    return nil, "missing schema version"
+  end
+  if #rows ~= 1 or type(rows[1]) ~= "table" or type(rows[1].value) ~= "string" or rows[1].value == "" then
+    return nil, "malformed schema version"
+  end
+  return rows[1].value
+end
+
 --- Ensure the schema exists for a scope. Returns true | nil, err. Successful
---- validation is memoized per DB path; errors and missing files always retry.
+--- creation, migration, or validation is memoized per DB path; errors retry.
 ---@param scope_key string
 ---@return boolean|nil
 ---@return string|nil
@@ -55,16 +84,39 @@ function M.ensure_schema(scope_key)
   end
   ensured[path] = nil
   vim.fn.mkdir(M.base_dir(), "p")
-  if vim.uv.fs_stat(path) ~= nil then
-    -- Existing database: reject an unsupported (newer) schema without touching it.
-    local rows = duckdb.query(path, "SELECT value FROM meta WHERE key = 'schema_version'", { readonly = true })
-    if rows and rows[1] and rows[1].value ~= nil and rows[1].value ~= SCHEMA_VERSION then
-      return nil, "unsupported schema version: " .. tostring(rows[1].value)
+
+  if vim.uv.fs_stat(path) == nil then
+    local ok, err = duckdb.exec(path, CREATE_V2)
+    if not ok then
+      return nil, err
     end
+    ensured[path] = true
+    return true
   end
-  local ok, err = duckdb.exec(path, SCHEMA)
-  if not ok then
+
+  local version, err = schema_version(path)
+  if not version then
     return nil, err
+  end
+  if version == SCHEMA_VERSION then
+    ensured[path] = true
+    return true
+  end
+  if version ~= "1" then
+    return nil, "unsupported schema version: " .. version
+  end
+
+  local ok, migration_err = duckdb.exec(path, MIGRATE_V1_TO_V2)
+  if not ok then
+    -- A concurrent migrator may have committed v2 before this process tried
+    -- the same ALTERs. Accept only a fresh read of the complete v2 version;
+    -- otherwise preserve the error and do not memoize a partial migration.
+    local current_version = schema_version(path)
+    if current_version == SCHEMA_VERSION then
+      ensured[path] = true
+      return true
+    end
+    return nil, migration_err
   end
   ensured[path] = true
   return true
@@ -86,26 +138,37 @@ local function sql_literal(v)
   return quote(v)
 end
 
-local function note_to_insert(note)
-  local t = note.target
+local function sql_boolean(v)
+  return v and "TRUE" or "FALSE"
+end
+
+local function target_columns(target)
   local side, start_line, end_line = nil, nil, nil
-  if t.kind == "line" then
-    side, start_line = t.side, t.line
-  elseif t.kind == "range" then
-    side, start_line, end_line = t.side, t.first, t.last
+  if target.kind == "line" then
+    side, start_line = target.side, target.line
+  elseif target.kind == "range" then
+    side, start_line, end_line = target.side, target.first, target.last
   end
+  return side, start_line, end_line
+end
+
+local function note_to_insert(note)
+  local target = note.target
+  local side, start_line, end_line = target_columns(target)
   local created_at = note.created_at or os.time()
   return table.concat({
-    "INSERT INTO notes (id, author, text, target_kind, path, side, start_line, end_line, created_at) VALUES (",
+    "INSERT INTO notes (id, author, text, target_kind, path, side, start_line, end_line, created_at, modified_at, resolved) VALUES (",
     quote(note.id), ", ",
     quote(note.author), ", ",
     quote(note.text), ", ",
-    quote(t.kind), ", ",
-    quote(t.path), ", ",
+    quote(target.kind), ", ",
+    quote(target.path), ", ",
     sql_literal(side), ", ",
     sql_literal(start_line), ", ",
     sql_literal(end_line), ", ",
-    tostring(created_at),
+    tostring(created_at), ", ",
+    sql_literal(note.modified_at), ", ",
+    sql_boolean(note.resolved),
     ")",
   })
 end
@@ -134,7 +197,22 @@ local function row_to_note(row)
     text = row.text,
     target = target,
     created_at = to_nil(row.created_at),
+    modified_at = to_nil(row.modified_at),
+    resolved = row.resolved == true,
   }
+end
+
+--- Execute one scoped write after schema validation.
+---@param scope_key string
+---@param sql string
+---@return boolean|nil
+---@return string|nil
+local function execute(scope_key, sql)
+  local ok, err = M.ensure_schema(scope_key)
+  if not ok then
+    return nil, err
+  end
+  return duckdb.exec(M.path_for(scope_key), sql)
 end
 
 --- Insert a note. Returns true | nil, err.
@@ -143,15 +221,50 @@ end
 ---@return boolean|nil
 ---@return string|nil
 function M.insert(scope_key, note)
-  local ok, err = M.ensure_schema(scope_key)
-  if not ok then
-    return nil, err
-  end
-  return duckdb.exec(M.path_for(scope_key), note_to_insert(note))
+  return execute(scope_key, note_to_insert(note))
 end
 
---- All notes for a scope (ensures the schema first, so a fresh scope is empty
---- rather than an error). Returns note[] | nil, err.
+--- Update only the body and modification time of an existing note.
+---@param scope_key string
+---@param note table ({ id, text, modified_at })
+---@return boolean|nil
+---@return string|nil
+function M.update(scope_key, note)
+  local sql = table.concat({
+    "UPDATE notes SET text = ", quote(note.text),
+    ", modified_at = ", sql_literal(note.modified_at),
+    " WHERE id = ", quote(note.id),
+  })
+  return execute(scope_key, sql)
+end
+
+--- Delete one note by stable id.
+---@param scope_key string
+---@param note_id string
+---@return boolean|nil
+---@return string|nil
+function M.delete(scope_key, note_id)
+  return execute(scope_key, "DELETE FROM notes WHERE id = " .. quote(note_id))
+end
+
+--- Set one note's resolved flag and modification time.
+---@param scope_key string
+---@param note_id string
+---@param resolved boolean
+---@param modified_at number
+---@return boolean|nil
+---@return string|nil
+function M.resolve(scope_key, note_id, resolved, modified_at)
+  local sql = table.concat({
+    "UPDATE notes SET resolved = ", sql_boolean(resolved),
+    ", modified_at = ", sql_literal(modified_at),
+    " WHERE id = ", quote(note_id),
+  })
+  return execute(scope_key, sql)
+end
+
+--- All notes for a scope in deterministic recency order. A fresh scope is empty;
+--- an unsupported or unreadable store returns nil, err rather than an empty list.
 ---@param scope_key string
 ---@return table[]|nil
 ---@return string|nil
@@ -161,7 +274,7 @@ function M.select_all(scope_key)
     return nil, err
   end
   local rows, qerr = duckdb.query(M.path_for(scope_key),
-    "SELECT id, author, text, target_kind, path, side, start_line, end_line, created_at FROM notes ORDER BY created_at, id",
+    "SELECT id, author, text, target_kind, path, side, start_line, end_line, created_at, modified_at, resolved FROM notes ORDER BY COALESCE(modified_at, created_at) DESC, id ASC",
     { readonly = true })
   if not rows then
     return nil, qerr
