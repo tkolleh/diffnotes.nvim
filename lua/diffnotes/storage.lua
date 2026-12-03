@@ -14,6 +14,137 @@ local SCHEMA_VERSION = "3"
 
 local ensured = {} -- db_path -> true after successful schema creation/validation
 
+--- One-time legacy cleanup (§3.4 of the plan) -------------------------------
+---
+--- The FIRST fresh v3 initialization of a project scans the data dir for
+--- recognized legacy scoped files of THIS canonical project (pid prefix) and
+--- asks the author once (default No) to delete them. Legacy rows are never
+--- imported. Recognition is conservative: only <pid>-<kind>… filenames with a
+--- .db/.db.wal suffix; the project DB <pid>.db itself, other projects' files,
+--- unknown files, subdirectories, and review.nvim data are never touched.
+
+--- Lowercase-hex-only 40-char object id. Legacy diffnotes filenames use
+--- lowercase hex; matching is case-sensitive.
+local function is_hex40(s)
+  return type(s) == "string" and #s == 40 and s:match("^[0-9a-f]+$") ~= nil
+end
+
+local LEGACY_KINDS = { "worktree", "detached", "commit", "range", "mergebase" }
+
+--- True when `name` is a recognized legacy scoped filename for `project_id`.
+--- Recognized shapes (pid = the 12-hex project id):
+---   <pid>-worktree-<anything>-<40hex>.db[.wal]
+---   <pid>-detached-<40hex>.db[.wal]
+---   <pid>-commit-<40hex>.db[.wal]
+---   <pid>-range-<40hex>-<40hex>.db[.wal]
+---   <pid>-mergebase-<40hex>-<40hex>.db[.wal]
+---   <pid>-<remainder>.db[.wal] where <remainder> does not start with one of
+---   the five kind words followed by "-" (earlier branch-only filenames).
+---@param project_id string 12-hex project id
+---@param name string file name (no directory)
+---@return boolean
+local function legacy_recognized(project_id, name)
+  local stem = name:match("^(.+)%.db%.wal$")
+  if not stem then
+    stem = name:match("^(.+)%.db$")
+  end
+  if not stem then
+    return false
+  end
+  local prefix = project_id .. "-"
+  if stem:sub(1, #prefix) ~= prefix then
+    return false
+  end
+  local rest = stem:sub(#prefix + 1)
+  for _, kind in ipairs(LEGACY_KINDS) do
+    local marker = kind .. "-"
+    if rest:sub(1, #marker) == marker then
+      local tail = rest:sub(#marker + 1)
+      if kind == "worktree" then
+        local _, oid = tail:match("^(.+)%-([0-9a-f]+)$")
+        return oid ~= nil and is_hex40(oid)
+      elseif kind == "detached" or kind == "commit" then
+        return is_hex40(tail)
+      else -- range / mergebase
+        local base, tip = tail:match("^([0-9a-f]+)%-([0-9a-f]+)$")
+        return base ~= nil and is_hex40(base) and is_hex40(tip)
+      end
+    end
+  end
+  for _, kind in ipairs(LEGACY_KINDS) do
+    if rest:sub(1, #kind + 1) == kind .. "-" then
+      return false
+    end
+  end
+  return rest ~= ""
+end
+
+--- Recognized legacy scoped files for one project id (sorted, deterministic).
+---@param project_id string
+---@return string[] absolute paths
+local function legacy_files(project_id)
+  local base = M.base_dir()
+  local listed, entries = pcall(vim.fn.readdir, base)
+  if not listed then
+    return {}
+  end
+  local files = {}
+  for _, name in ipairs(entries) do
+    if legacy_recognized(project_id, name) then
+      files[#files + 1] = base .. "/" .. name
+    end
+  end
+  table.sort(files)
+  return files
+end
+
+--- Delete recognized legacy files. A directory in a recognized position is a
+--- reported failure and is never removed. Returns true | nil, err.
+---@param files string[]
+---@return boolean|nil
+---@return string|nil
+local function delete_legacy(files)
+  local failures = {}
+  for _, path in ipairs(files) do
+    local stat = vim.uv.fs_stat(path)
+    if stat and stat.type == "directory" then
+      failures[#failures + 1] = "cannot delete " .. path .. ": is a directory"
+    elseif stat then
+      local ok, err = os.remove(path)
+      if not ok then
+        failures[#failures + 1] = "cannot delete " .. path .. ": " .. tostring(err)
+      end
+    end
+  end
+  if #failures > 0 then
+    return nil, table.concat(failures, "; ")
+  end
+  return true
+end
+
+--- One-time user-authorized legacy cleanup for the current project, run only
+--- on the fresh-create branch of ensure_schema. No recognized files → no
+--- prompt. Decline leaves every legacy file in place and proceeds to v3
+--- creation; confirmation deletes the recognized files (no import). Deletion
+--- failures are returned as errors (no v3 DB is created and nothing is
+--- memoized) and are never described as a successful migration.
+---@param project_id string
+---@return boolean|nil
+---@return string|nil
+local function cleanup_legacy(project_id)
+  local files = legacy_files(project_id)
+  if #files == 0 then
+    return true
+  end
+  local choice = vim.fn.confirm(
+    ("Delete %d legacy diffnotes database file(s) for this project? Legacy notes are not imported."):format(#files),
+    "&No\n&Yes", 1)
+  if choice ~= 2 then
+    return true
+  end
+  return delete_legacy(files)
+end
+
 -- Fresh creation only: there is no upgrade path from legacy scoped files
 -- (they are deleted by the one-time authorized cleanup, never migrated).
 local CREATE_V3 = table.concat({
@@ -80,8 +211,9 @@ end
 
 --- Ensure the schema exists for a project. Returns true | nil, err. Successful
 --- creation or validation is memoized per DB path; errors retry. A missing
---- file is created fresh as v3; an existing file must already be v3 — any
---- other version (including legacy v1/v2) is reported without modification.
+--- file is created fresh as v3 after the one-time user-authorized legacy
+--- cleanup (§3.4); an existing file must already be v3 — any other version
+--- (including legacy v1/v2) is reported without modification.
 ---@param project_id string
 ---@return boolean|nil
 ---@return string|nil
@@ -94,6 +226,10 @@ function M.ensure_schema(project_id)
   vim.fn.mkdir(M.base_dir(), "p")
 
   if vim.uv.fs_stat(path) == nil then
+    local cleaned, cerr = cleanup_legacy(project_id)
+    if not cleaned then
+      return nil, cerr
+    end
     local ok, err = duckdb.exec(path, CREATE_V3)
     if not ok then
       return nil, err
