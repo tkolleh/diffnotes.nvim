@@ -276,7 +276,8 @@ describe("diffnotes.scope", function()
       local base = git(dir, "rev-parse", "HEAD"):gsub("%s+$", "")
       -- An unconnected commit object exists in the store but shares no ancestor.
       local tree = git(dir, "write-tree"):gsub("%s+$", "")
-      local orphan = git(dir, "commit-tree", tree, "-m", "orphan"):gsub("%s+$", "")
+      local orphan = git(dir, "-c", "user.email=t@t", "-c", "user.name=t",
+        "commit-tree", tree, "-m", "orphan"):gsub("%s+$", "")
       local res, err = scope.for_merge_base(dir, base, orphan)
       assert.is_nil(res)
       assert.matches("no common ancestor", err)
