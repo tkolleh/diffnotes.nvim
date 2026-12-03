@@ -1,269 +1,400 @@
-# diffnotes Notes Browser — Implementation Plan
+# diffnotes Notes Browser — Implementation Plan (project-shared revision)
 
-Status: maintainer requirements confirmed; Phase 0 code review completed · 2026-12-02
+Status: project-shared migration requirements confirmed; docs-first stage complete · 2026-12-03
 Branch: `feat/align-diffbandit-events`
 Design artifacts: `.archify/architecture-notes-browser-20261202-130139/`, `.archify/workflow-note-add-20261202-130139/`
 Authoritative upstream plan: `docs/research/diffnotes-project-plan.md` in the review.nvim worktree (§8)
+Gap ledger: `docs/project-shared-database-gap-ledger.md`
+Data-shape map: `docs/project-shared-database-schema.xmind`
 
 ---
 
 ## 1. Goal
 
-Replace diffnotes' prompt-based UX (`vim.ui.select` list, `vim.ui.input` add) with a
-DiffBanditGitLog-style **notes browser**: a read-only list pane plus a modifiable
-compose/edit pane, usable standalone or docked under an open review, with notes that
-**outlive the review session** because they are keyed by scope (branch + commit sha).
+DiffNotes keeps its notes browser — a read-only list pane plus a modifiable
+compose/edit pane, usable standalone or docked under an open review — but
+**notes are keyed by Git project, not by review scope**: one database per
+project (`<project_id>.db`), so notes **survive across branches, commits,
+review modes, review tabs, restarts, and review close**. Every branch, commit,
+review tab, home browser, and dock in a project sees the same note set.
+Branch and commit metadata remain on individual notes only as **informational
+origin metadata**; they never determine the database filename, cache key, read
+predicate, or visibility.
 
-The browser architecture is ported from the engine's `util/log_view.lua` after a deep
-review of `:DiffBanditGitLog`. Key portable techniques: one list buffer shown in many
-windows (home + per-tab docks), positional row→data mapping (row N+1 = note N), plain
-text rendering with extmark column highlights, split-with-`enter=false` detail panes,
-idle-debounced follow, `BufWipeout`-once disposal, and live keyhelp.
+The browser architecture is ported from the engine's `util/log_view.lua` after
+a deep review of `:DiffBanditGitLog`. Key portable techniques: one list buffer
+shown in many windows (home + per-tab docks), positional row→data mapping (row
+N+1 = note N), plain text rendering with extmark column highlights,
+split-with-`enter=false` detail panes, idle-debounced follow,
+`BufWipeout`-once disposal, and live keyhelp.
 
 ## 2. Confirmed requirements
 
-1. **Scope-keyed lifecycle first.** Notes and the browser key off commit sha + branch name;
-   both outlive a closed review. Revision scopes stay pinned to resolved commits.
-   Canonical keys use full resolved Git object IDs; `commit_sha`/`short_sha`
-   retain the short display form. Worktrees combine project + encoded branch +
-   full HEAD, while detached worktrees remain distinct from commit reviews.
-   Range and merge-base rows display the resolved tip short SHA. The pre-release
-   identity change leaves branch-only and short-SHA-keyed databases untouched,
-   but does not import, migrate, or expose them under the new keys.
-2. **Per-scope DB files** under `stdpath("data")/diffnotes/` (revised from an earlier
-   single-DB-per-installation requirement after the 2026-12-02 storage investigation:
-   browser reads are cache-served either way, and one global file would add row-based
-   clear, global lock contention, an import migration, and an all-or-nothing schema guard
-   for no read benefit). The DB never lives in the plugin installation directory — plugin
-   managers can wipe it on update.
-3. **Ordering.** List ordered by created/last-modified timestamps, most recent first:
-   `ORDER BY COALESCE(modified_at, created_at) DESC, id ASC` — the `id` tiebreak is
-   mandatory (`os.time()` second granularity ties constantly). The cache re-sorts on
-   mutation; resolved state never changes membership or ordering.
-4. **Row format.** One line per note: line number, scope short sha, then the comment,
-   truncated for visibility. Target form:
+1. **Project-shared storage.** One DuckDB database per Git project:
+   `stdpath("data")/diffnotes/<project_id>.db`. `project_id` is a stable,
+   filename-safe 12-hex hash of the canonical project identity. Branch and
+   commit identity never appear in a filename, cache key, or read predicate.
+   The DB never lives in the plugin installation directory — plugin managers
+   can wipe it on update.
+2. **Project-shared visibility.** Every branch, commit, review mode, review
+   tab, home browser, and dock in a project reads the same note set, ordered
+   by recency. Review tabs retain only their current review origin for
+   note-creation capture, never for visibility.
+3. **One project cache and one project browser runtime.** `store.lua` caches
+   one note list per canonical project; `browser.lua` keeps one browser
+   runtime/projection per project shared by the home window and all docks.
+   A note from any origin appears in every project view.
+4. **Informational origin metadata.** Notes optionally carry
+   `branch_name`, `commit_oid`, and `commit_sha` — captured once at creation
+   from the current review origin when available. Edit and resolve preserve
+   origin. Origin never filters reads or determines visibility.
+5. **Schema v3.** Fresh project databases are created directly as v3 (see §3.1).
+   No in-place upgrade of legacy scoped files exists: they are deleted by the
+   one-time cleanup (§3.4), never imported.
+6. **Ordering.** List ordered by created/last-modified timestamps, most recent
+   first: `ORDER BY COALESCE(modified_at, created_at) DESC, id ASC` — the `id`
+   tiebreak is mandatory (`os.time()` second granularity ties constantly). The
+   cache re-sorts on mutation; resolved state never changes membership or
+   ordering.
+7. **Row format.** One line per note: line number, the note's own origin short
+   sha, then the comment, truncated for visibility. Target form:
    `41 (3fe8d1w): This is a very long example comment that is cut off for visibility...`
    - File notes render `-` instead of a line number; ranges render `first-last`.
-   - The sha is captured once in the **scope metadata**, never inferred from the note
-     target or re-resolved during rendering. Worktree scope resolution captures
-     `git rev-parse --short HEAD`; a single-commit scope uses its resolved commit and
-     range/merge-base scopes use the resolved tip. Keep the existing short-id contract
-     used by `scope.resolve_ref` and the generated scope specs.
-   - Truncation ports the engine's display-width-aware `ui.truncate_dotted` behavior
-     into diffnotes. Do not import engine-internal utility modules across the adapter
-     seam.
-5. **Resolved state.** Notes gain a `resolved` flag; resolved notes render with
-   strikethrough (extmark highlight group with `strikethrough = true`; Neovim ≥ 0.10).
-   `<Space>` toggles resolution in the list; resolved notes do **not** sink.
-6. **Anchors are targets, not shas.** A note's anchor is `file(path)` |
-   `line(path, side, n)` | `range(path, side, first, last)` — no hunk identity is stored.
-   A true per-hunk identifier needs new DiffBandit engine surface; out of scope.
-7. **Browser shape.**
-   - Two splits: **read-only list pane** + **modifiable compose/edit pane**.
-   - Row 1 is a header, so displayed row N+1 selects `ordered_notes[N]`; an empty-list
-     placeholder has no note mapping. Derive this lookup from the ordered projection
-     rather than maintaining a second mutable row map that can drift.
-   - `i` in the list moves focus to the compose split; if the cursor is on an existing
-     note, the new note reuses that note's target, otherwise it uses the diff cursor.
-   - `e` edits the selected note (compose pane loads its body), `d` deletes with confirm.
-   - `<CR>` jumps the diff to the note; `q` cascade-closes; `p` toggles detail; `R` reloads;
-     `g?` shows live keyhelp. DiffBandit-style single keys, buffer-local.
-   - Home window + optional dock under an open review; the home window closes when a
-     review opens from it (the dock becomes the browser).
-   - Debounced follow (150 ms) jumps the diff as the list cursor moves — **config-gated**,
-     and only in a dock whose list window is current.
-   - `CursorMoved` never queries DuckDB — it only arms the debounce.
-8. **Command surface.** In Stage 6, bare `:DiffNotes` opens the browser (list + browse +
-   edit in one place) and the `list` subcommand is removed. `add`/`file` remain for
-   pane-anchored quick adds from the diff. Stage 0 adds only `:DiffNotes diagnostics`;
-   until Stage 6, bare `:DiffNotes` still opens a worktree review and `list` remains.
+   - The sha is the note's persisted `origin_commit_sha`, never the viewer's
+     current review and never re-resolved during rendering. When the note has
+     no origin sha, the row renders the literal `?` in the sha position.
+   - Truncation ports the engine's display-width-aware `ui.truncate_dotted`
+     behavior into diffnotes. Do not import engine-internal utility modules
+     across the adapter seam.
+8. **Resolved state.** Notes gain a `resolved` flag; resolved notes render with
+   strikethrough (extmark highlight group with `strikethrough = true`; Neovim ≥
+   0.10). `<Space>` toggles resolution in the list; resolved notes do **not**
+   sink.
+9. **Anchors are targets, not shas.** A note's anchor is `file(path)` |
+   `line(path, side, n)` | `range(path, side, first, last)` — no hunk identity
+   is stored. A true per-hunk identifier needs new DiffBandit engine surface;
+   out of scope.
+10. **Browser shape.**
+    - Two splits: **read-only list pane** + **modifiable compose/edit pane**.
+    - Row 1 is a header, so displayed row N+1 selects `ordered_notes[N]`; an
+      empty-list placeholder has no note mapping. Derive this lookup from the
+      ordered projection rather than maintaining a second mutable row map that
+      can drift.
+    - `i` in the list moves focus to the compose split; if the cursor is on an
+      existing note, the new note reuses that note's target, otherwise it uses
+      the diff cursor.
+    - `e` edits the selected note (compose pane loads its body), `d` deletes
+      with confirm.
+    - `<CR>` jumps the diff to the note; `q` cascade-closes; `p` toggles detail;
+      `R` reloads; `g?` shows live keyhelp. DiffBandit-style single keys,
+      buffer-local.
+    - Home window + optional dock under an open review; the home window closes
+      when a review opens from it (the dock becomes the browser).
+    - Debounced follow (150 ms) jumps the diff as the list cursor moves —
+      **config-gated**, and only in a dock whose list window is current.
+    - `CursorMoved` never queries DuckDB — it only arms the debounce.
+11. **Command surface.** Bare `:DiffNotes` opens the browser (list + browse +
+    edit in one place) and the `list` subcommand is removed. `add`/`file` remain
+    for pane-anchored quick adds from the diff. `:DiffNotes diagnostics` is the
+    read-only health check.
+12. **Project-wide confirmed clear.** `:DiffNotes clear` deletes **all** notes
+    of the project across every branch and commit, after confirmation. Visible
+    notes change only after the durable reset succeeds; failure preserves the
+    database and the visible notes. Other projects remain byte-for-byte
+    unchanged.
+13. **One-time legacy cleanup.** A narrowly specified, user-authorized, one-time
+    v3 initialization cleanup for the current project deletes recognized legacy
+    scoped DiffNotes `.db`/`.db.wal` files without importing rows (§3.4).
 
-## 3. Storage decisions (2026-12-02 investigations)
+## 3. Storage decisions
 
-### 3.1 Schema v2 (per-scope files, in-place migration)
+### 3.1 Schema v3 (one project DB, no migration of scoped files)
 
-Schema v1 already persists `created_at INTEGER NOT NULL`; only the in-memory constructors
-leave it to the caller. Do not add a second creation-time column. Schema v2 adds:
+Fresh project databases are created directly as v3. There is no v1/v2 upgrade
+path: legacy scoped files are deleted by the one-time cleanup, never migrated.
 
 ```sql
-BEGIN TRANSACTION;
-ALTER TABLE notes ADD COLUMN modified_at BIGINT;               -- NULL until first edit/resolve
-ALTER TABLE notes ADD COLUMN resolved BOOLEAN NOT NULL DEFAULT FALSE;
-INSERT INTO meta (key, value) VALUES ('schema_version', '2')
-  ON CONFLICT (key) DO UPDATE SET value = excluded.value;
-COMMIT;
--- keep PRIMARY KEY (id); optionally:
-CREATE INDEX IF NOT EXISTS idx_notes_created ON notes (created_at DESC);
+CREATE TABLE notes (
+  id TEXT PRIMARY KEY,
+  author TEXT NOT NULL,
+  text TEXT NOT NULL,
+  target_kind TEXT NOT NULL,
+  path TEXT NOT NULL,
+  side TEXT,
+  start_line INTEGER,
+  end_line INTEGER,
+  created_at BIGINT NOT NULL,
+  modified_at BIGINT,
+  resolved BOOLEAN NOT NULL DEFAULT FALSE,
+  branch_name TEXT,
+  commit_oid TEXT,
+  commit_sha TEXT,
+  CHECK (
+    (target_kind = 'file' AND side IS NULL AND start_line IS NULL AND end_line IS NULL)
+    OR (target_kind = 'line' AND side IN ('left','right')
+        AND start_line IS NOT NULL AND start_line >= 1 AND end_line IS NULL)
+    OR (target_kind = 'range' AND side IN ('left','right')
+        AND start_line IS NOT NULL AND start_line >= 1
+        AND end_line IS NOT NULL AND end_line >= start_line)
+  ),
+  CHECK (modified_at IS NULL OR modified_at >= created_at)
+);
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+INSERT INTO meta (key, value) VALUES ('schema_version', '3')
+ON CONFLICT (key) DO UPDATE SET value = excluded.value;
 ```
 
-- A fresh database receives the complete v2 schema directly. For an existing database,
-  read `meta.schema_version` before **any** write: version `"1"` runs the transaction
-  above, version `"2"` needs no `ALTER`, and a newer/unknown/malformed version returns an
-  error without modifying the file. The gate is a client-selected SQL script, not an
-  unconditional `CREATE TABLE IF NOT EXISTS` plus `ALTER` sequence.
-- The version stamp must use `DO UPDATE SET value = excluded.value`; today's `DO NOTHING`
-  would leave a migrated database stamped `"1"` and re-run the `ALTER` on the next open.
-  A failed migration is not memoized as healthy and must never trigger a reset.
-- Add `store.update` / `store.delete` / `store.resolve`. After the DB write succeeds,
-  commit a new cached note/list value and re-sort most-recent-first. The private cache may
-  use mutation internally, but do not mutate caller-owned notes or expose a write-through
+- No scopes table and no branch/commit read predicate. `SELECT` loads every
+  note of the project.
+- `PRIMARY KEY (id)` only; no speculative indexes (no branch/commit/scope
+  index). Add another index only with measured justification.
+- `meta.schema_version = "3"` is written with `ON CONFLICT DO UPDATE` so a
+  stamped database is never re-created as an older version. A failed create is
+  not memoized as healthy and must never trigger a reset.
+- Keep the target row mapping: file=`path`; line=`side,start_line`; range=
+  `side,start_line,end_line` (domain forms `line` and `first`/`last`).
+- Persist and round-trip origin metadata. New notes capture the current review
+  origin when available; edit/resolve preserve it. Rendering uses each note's
+  own `commit_sha`; SQL NULL decodes to absence (nil), never a sentinel.
+- Assign `created_at`/`modified_at` before the corresponding durable write so
+  the cached and persisted values cannot diverge.
+- Add `store.update` / `store.delete` / `store.resolve` keyed by project. After
+  the DB write succeeds, commit a new cached note/list value and re-sort
+  most-recent-first. Do not mutate caller-owned notes or expose a write-through
   table; failed durable writes leave visible state unchanged.
-- Assign `created_at`/`modified_at` before the corresponding durable write so the cached
-  and persisted values cannot diverge. Decode SQL NULL→nil for `modified_at`; JSON
-  booleans decode to Lua booleans. Include the new columns in every v2 insert/select and
-  preserve the target mapping: file=`path`; line=`side,start_line`→`side,line`;
-  range=`side,start_line,end_line`→`side,first,last`.
 
-### 3.2 DB transport — decided changes (win ÷ risk order)
+### 3.2 Canonical project identity
 
-Measured: one duckdb op ≈ 29 ms (≈27 ms CLI startup; spawn 1.4 ms); `vim.json.decode`
-≈ 0.28 ms / 64 KB (~1% of an op); today's `insert`/`select_all` ≈ 95 ms because
-`ensure_schema` adds a meta-check SELECT spawn + schema exec spawn before the statement.
+- Project identity is the **canonical Git project root**, used consistently for
+  the DB filename, the cache key, and legacy-file matching.
+- Canonicalization uses `vim.uv.fs_realpath` so aliases such as `/var` versus
+  `/private/var` do not create accidental distinct projects.
+- **Worktree decision (documented):** the identity derives from the repository's
+  common Git dir: resolve `git -C root rev-parse --git-common-dir` to an
+  absolute path, realpath it, then take the working-tree root Git reports from
+  that location (`git -C <canonical git dir> rev-parse --show-toplevel`) and
+  realpath that too. Worktrees of one repository therefore resolve to the main
+  checkout's root and share one project DB, while unrelated roots and clones
+  never merge. Verified usable with Git 2.56.1 (`.git` in the main worktree;
+  the main repository's Git dir in linked worktrees). If `--git-common-dir`
+  proves unusable in a supported environment, fall back to hashing the
+  realpath'd toplevel and treat worktrees as distinct projects (flagged).
+- `project_id` is the existing stable function fed the canonical root: the
+  first 12 hex chars of `sha256(canonical_root)`. Keeping the hash input the
+  canonical *root* (rather than the `.git` directory path) keeps `project_id`
+  compatible with legacy filenames, so the one-time cleanup can recognize them.
+- `storage.path_for(project_id)` must produce exactly `<project_id>.db`.
 
-1. **Memoize `ensure_schema`** per DB path — every steady-state op drops from 3 spawns
-   (~95 ms) to 1 (~30 ms). Cache only successful schema creation/validation, retry after
-   errors, invalidate on `clear` (including an already-absent file), and re-check file
-   existence on a memo hit so external deletion followed by recreation bootstraps safely.
-2. **`-readonly` on SELECTs** — shared lock so concurrent nvim instances can read. Pass it
-   only once the DB file is known to exist (the existing-file meta check and post-ensure
-   `select_all`); `-readonly` errors on a missing file. Writes never use it.
-3. **Keep `-json` + spawn-per-op.** No persistent process, no CSV/list row protocol.
-4. **Pin DuckDB v2.0.1 in both CI jobs** (replace `releases/latest`) + one output-shape
-   stability test covering row keys, text/newlines, integers, booleans, and NULL.
-5. **Stage 0 diagnostics:** `:DiffNotes diagnostics` runs `duckdb --version` and a trivial
-   in-memory `SELECT 1`, returns actionable errors, and never resolves a scope or touches
-   a DiffNotes DB. This is decided, not optional.
+### 3.3 DB transport (unchanged decisions, win ÷ risk order)
 
-### 3.3 Rejected options (evidence recorded; re-raise only with new requirements)
+Measured: one duckdb op ≈ 29 ms (≈27 ms CLI startup; spawn 1.4 ms);
+`vim.json.decode` ≈ 0.28 ms / 64 KB (~1% of an op).
 
-- **Persistent async DB process.** Saves ~25–32 ms per user action — imperceptible at
-  load-per-session / mutation-per-action frequency. A permanently-attached RW process takes
-  the exclusive lock at startup and blocks all other processes (even readers); `clear`
-  while attached orphans data into a deleted inode (data lost at exit). The only lock-safe
-  variant is an in-memory CLI with per-request `ATTACH`/`DETACH` and a JSON ack protocol
-  (framing: statements end with `;`, trailing `SELECT 1 AS __dn_ack`, stderr-window error
-  detection, ATTACH-leak cleanup). Documented here; do not build.
+1. **Memoize `ensure_schema`** per project DB path — every steady-state op drops
+   from 3 spawns (~95 ms) to 1 (~30 ms). Cache only successful schema
+   creation/validation, retry after errors, invalidate on clear (including an
+   already-absent file), and re-check file existence on a memo hit so external
+   deletion followed by recreation bootstraps safely.
+2. **`-readonly` on SELECTs** — shared lock so concurrent nvim instances can
+   read. Pass it only once the DB file is known to exist (the existing-file meta
+   check and post-ensure `select_all`); `-readonly` errors on a missing file.
+   Writes never use it.
+3. **Keep `-json` + spawn-per-op.** No persistent process, no CSV/list row
+   protocol, no FFI binding. One CLI subprocess with a bounded timeout; retry
+   only on lock contention. Make write success observable before announcing a
+   saved note.
+4. **Pin DuckDB v2.0.1 in both CI jobs** (replace `releases/latest`) + one
+   output-shape stability test covering row keys, text/newlines, integers,
+   booleans, and NULL.
+5. **Stage 0 diagnostics:** `:DiffNotes diagnostics` runs `duckdb --version` and
+   a trivial in-memory `SELECT 1`, returns actionable errors, and never
+   resolves a project or touches a DiffNotes DB. This is decided, not optional.
+
+### 3.4 Destructive legacy cleanup (one-time, user-authorized)
+
+Trigger: **one-time v3 initialization cleanup for the current project.** The
+first time a project's v3 database is initialized, if recognized legacy scoped
+files for the same canonical project exist, DiffNotes asks the author once to
+authorize deletion. Authorization deletes only recognized files; the one-time
+record prevents re-prompting. A failure is reported honestly and is never
+described as a successful migration.
+
+Recognition rules (exact):
+
+- Legacy filenames are `<pid>-worktree-…`, `<pid>-detached-…`, `<pid>-commit-…`,
+  `<pid>-range-…`, `<pid>-mergebase-…`, and the earlier branch-only
+  `<pid>-<encoded-branch>`, where `pid` is the 12-hex project hash and the
+  branch-only remainder does **not** start with one of the five kind keywords
+  followed by `-`.
+- Recognized suffixes: `.db` and `.db.wal` (the recognized sidecar).
+- Only files starting with the **current canonical project's pid** are
+  eligible. The project DB `<pid>.db` itself, other projects' files, unknown
+  files, and review.nvim data are **never** touched.
+- No rows are imported from legacy files into the v3 project database.
+- Deletion failures are reported; no failure is presented as a successful
+  cleanup or migration. Normal short-lived DuckDB processes are closed before
+  deletion.
+
+### 3.5 Rejected options (evidence recorded; re-raise only with new requirements)
+
+- **Persistent async DB process.** Saves ~25–32 ms per user action —
+  imperceptible at load-per-session / mutation-per-action frequency. A
+  permanently-attached RW process takes the exclusive lock at startup and blocks
+  all other processes (even readers); `clear` while attached orphans data into a
+  deleted inode (data lost at exit). The only lock-safe variant is an in-memory
+  CLI with per-request `ATTACH`/`DETACH` and a JSON ack protocol. Documented
+  here; do not build.
 - **Drop JSON for CSV/list rows.** A correct RFC 4180 parser is 7× slower than
-  `vim.json.decode` (1.97 ms vs 0.28 ms) on 40% less data; both formats are corruptible by
-  note text (raw newlines, unescaped separators), untyped, and have no safe multi-statement
-  framing. Negative win.
-- **"Spawn on any diffbandit command".** Unsatisfiable without engine cooperation:
-  `:DiffBanditGitLog` emits no event diffnotes can hook. Lazy spawn on first DB use is
-  equivalent in cost anyway (DB ops only happen on user actions).
+  `vim.json.decode` (1.97 ms vs 0.28 ms) on 40% less data; both formats are
+  corruptible by note text, untyped, and have no safe multi-statement framing.
+  Negative win.
+- **"Spawn on any diffbandit command".** Unsatisfiable without engine
+  cooperation: `:DiffBanditGitLog` emits no event diffnotes can hook. Lazy spawn
+  on first DB use is equivalent in cost anyway.
+- **Row-based per-project clear.** Clearing by deleting rows instead of the
+  file would still need sidecar handling and would not be more reliable than
+  deleting the project DB. Confirmed clear deletes the project database itself
+  (plus recognized sidecars).
 
 ## 4. Implementation sequence
 
-Each stage is reviewable and keeps CI green.
+Each stage is reviewable and keeps CI green. Docs-first stage 1 is this commit.
 
 | Stage | Work | Evidence to pass |
 |---|---|---|
-| 0 | Transport: memoize `ensure_schema` (invalidate on clear), `-readonly` SELECTs, pin DuckDB v2.0.1 in CI + output-shape test, read-only diagnostics | Unit suite green; memo error/clear/recreate specs; diagnostics and legacy command-routing specs; CI green on pinned DuckDB |
-| 1 | Scope-keyed lifecycle: browser/attachment state keyed by scope (branch + commit sha); expose captured scope metadata; survive review close | Generated scope metadata spec + new spec: reopen review after close → same scope resolved, notes still listed |
-| 2 | Storage v2: `modified_at`, `resolved`, gated in-place `ALTER TABLE`, `store.update/delete/resolve`, recency sort with `id` tiebreak; failed clear/mutations preserve visible state | Round-trip specs for new columns; migration spec (v1 file → v2 in place); cache re-sort and failure-preservation specs |
-| 3 | `browser.lua`: list buffer + compose buffer, positional row→note map, row format `41 (3fe8d1w): …`, ordering, strikethrough for resolved, `BufWipeout` disposal, live keyhelp | Unit specs: render rows, truncation, strikethrough hl, disposal; live spec: open browser in a review |
-| 4 | Compose flows: `i` (anchor to cursor note or diff cursor), `e` edit, `d` delete, `<CR>` jump | Live specs: add via `i` with and without cursor note; edit persists; delete removes; jump lands |
-| 5 | Dock mode + follow: dock per review tab, home window closes when review opens from it, 150 ms debounced config-gated follow | Live spec: docked browser follows cursor with debounce; follow disabled by config |
-| 6 | Command surface: bare `:DiffNotes` opens browser, remove `list`, keep `add`/`file` | Command specs updated; docs/help tags updated |
+| 1 | Docs + Allium: gap ledger, spec rewrite to the project-shared model, plan/help/README/AGENTS/xmind updates | `allium check`/`analyse`/`model`/`plan` green; `xmind validate` 0 errors; `git diff --check` clean |
+| 2 | Quick-add refresh defect: after durable quick-add success, dispatch the open project browser projection through the existing `notes_changed` path (no second write) | Integrated test: open browser, quick-add through the real notes/command path, new row appears immediately without reload |
+| 3 | Project identity + schema v3 + destructive legacy cleanup + project-wide clear (`scope.lua` → project identity + origin metadata; `storage.lua` → v3/cleanup/project clear) | Unit + headless integration on temporary Git repos and temporary XDG/DIFFNOTES paths: same project across branches/commits → one DB; aliases → one identity; legacy `.db`/`.wal` deletion without import; unrelated-file preservation; failed clear preserves state |
+| 4 | Project-shared cache/browser/origin runtime (`store.lua` project cache; `session.lua`/`browser.lua`/`commands.lua`/`hooks.lua` project runtimes; origin capture and row rendering) | Browser/restart tests: every origin's notes visible in recency order; origin round-trips; row sha from note origin with `?` fallback; quick-add/clear refresh all project views |
+| 5 | Tests: replace scope-isolation assertions with project-sharing/cross-project-isolation coverage; activate/re-derive obligation markers via `allium plan`/`diff` | Obligation reconciliation: every active obligation maps to a marker, no missing or stale IDs; `just test` green |
+| 6 | Final review: independent spec/code alignment (`weed`), headless matrix against local + CI-pinned engine, PR/CI verification | `just test`/`just live*` green headless; `weed` clean; PR #4 checks green; final local HEAD == remote HEAD |
 
 ## 5. Modules
 
-- **New** `lua/diffnotes/browser.lua` — port (not import) the `util/log_view.lua` patterns:
-  state (`ordered_notes`, docks, generation, `rendered_width`, `disposed`), render (full
-  re-render, extmark columns, modifiable-toggling), window/buffer management
-  (`bufhidden=hide`, `nvim_open_win` splits, `enter=false`), follow, disposal. Positional
-  selection derives from `ordered_notes`; log_view's read-only detail pane is not a compose
-  implementation.
-- **New** `lua/diffnotes/compose.lua` — the modifiable pane: Insert-mode scratch buffer,
-  draft state, save through `notes.add`/`notes.update`, cancel restores. Keyhelp, dotted
-  truncation, and debounce behavior are diffnotes-local equivalents of the engine patterns;
-  `diffnotes.diff` remains the only module that requires DiffBandit.
-- **Modified**: `plugin/diffnotes.lua` (bare `:DiffNotes` → browser; drop `list`),
-  `commands.lua` (browser entry points), `config.lua` (`browser` section: dock, follow,
-  `follow_debounce_ms`, keys, width), `hooks.lua` (browser open/revalidate/detach),
-  `store.lua` (update/delete/resolve + recency sort), `storage.lua` (schema v2, migration,
-  memoized ensure, `-readonly` reads), `duckdb.lua` (readonly flag, Stage 0 diagnostics),
-  `scope.lua` (captured commit/branch metadata), `session.lua` (scope-keyed registry).
-- **Tests**: new `tests/browser_spec.lua`, `tests/compose_spec.lua`; updates to
-  `storage_spec.lua`, `store_spec.lua`, `duckdb_spec.lua`, `commands`/`hooks` specs.
-  Generated specs activate by stage according to `docs/generated-test-stages.md`; later-
-  stage files stay under ignored `tests-future/` until their owner activates them.
+- **Modified** `lua/diffnotes/scope.lua` — project identity + origin metadata:
+  canonical root (realpath + common Git dir), stable `project_id`, and capture
+  of the current review origin (`branch_name`, `commit_oid`, `commit_sha`).
+  Keeps the collision-safe filename encoding for legacy recognition.
+- **Modified** `lua/diffnotes/storage.lua` — schema v3 creation, project DB
+  path (`<project_id>.db`), origin column round-trip, recognized-sidecar clear,
+  and the one-time legacy cleanup.
+- **Modified** `lua/diffnotes/store.lua` — one project cache
+  (`for_project`/`clear_project`), durable-before-visible mutations.
+- **Modified** `lua/diffnotes/session.lua`, `lua/diffnotes/browser.lua`,
+  `lua/diffnotes/commands.lua`, `lua/diffnotes/hooks.lua` — project-keyed
+  runtimes, project load/refresh routing, origin capture on save, per-note
+  origin row rendering, project-wide clear dispatch, quick-add refresh.
+- **New** browser code stays as planned: `browser.lua` (port of
+  `util/log_view.lua` patterns), `compose.lua` (modifiable pane), keyhelp,
+  truncation, debounce as diffnotes-local equivalents; `diffnotes.diff` remains
+  the only module that requires DiffBandit.
+- **Tests**: replacement unit specs for scope→project identity, storage v3,
+  legacy cleanup, project clear; updates to `browser_spec.lua`,
+  `compose_spec.lua`, `storage_spec.lua`, `store_spec.lua`, `duckdb_spec.lua`,
+  `commands`/`hooks` specs. Generated specs reconcile through the spec/diff
+  process per `docs/generated-test-stages.md`.
 
 ## 6. Risks to engineer against
 
-1. **Event loops**: browser re-render → jump → `FileChanged` → re-render. Mitigate with the
-   debounce + "already at this note" early-exit + a `suppress_follow` flag for
-   programmatic cursor moves.
-2. **DuckDB discipline**: only session-open load, `R`, and mutations may touch the CLI;
-   `CursorMoved`/`BufEnter` may not. Async writes are generation-guarded; visible cache
-   values are replaced only after the write succeeds.
-3. **Buffer identity**: `:bwipeout` of the list buffer while a dock is open — the
-   `BufWipeout`-once path closes panes and flips `disposed`; late callbacks re-check it.
-4. **Keymaps**: browser buffers get their own buffer-local maps + augroup cleanup; the
-   pane-buffer displaced-map machinery in `keymaps.lua` stays untouched.
-5. **Engine window churn**: the engine reshapes the tab on panel toggles/file switches;
-   re-validate docks (a `shows()`-style predicate) and re-dock if the anchor died.
-6. **Focus fights**: `notes.jump` moves the diff cursor; decide explicitly whether the list
-   cursor stays or follows (engine's `sync_cursor` does the reverse deliberately).
-7. **Multi-note locations and stale lines**: several notes can share a target; the detail
-   pane shows siblings; jumping to a stale line surfaces the existing stale-location error.
-8. **Full re-render discipline**: re-render only on mutation/width change, never on
-   `CursorMoved`; keep rows cheap (one line each, truncated).
-9. **Memoization boundary**: the schema memo is per process and per path. Cooperative
-   `storage.clear` and external file deletion are handled; an out-of-band writer that
-   changes the schema version in an existing file is not re-queried on every operation.
-   The unsupported-version spec must simulate a fresh process/invalidation explicitly.
-10. **Existing clear failure**: `store.clear_scope` currently drops its cache before
-    `storage.clear` reports success. Stage 2 must reverse that visible-state ordering so a
-    failed delete preserves the notes, without broadening Stage 0 transport work.
-11. **Engine-version evidence**: CI still checks out `d760271`, while this plan's event
-    contract is `4523098`; the local checkout is the descendant `3ee98b8`. Do not silently
-    treat local live success as CI engine parity. Final integration must select and pin a
-    compatible engine SHA, rerun live suites against that exact revision, and record it.
+1. **Event loops**: browser re-render → jump → `FileChanged` → re-render.
+   Mitigate with the debounce + "already at this note" early-exit + a
+   `suppress_follow` flag for programmatic cursor moves.
+2. **DuckDB discipline**: only session-open load, `R`, and mutations may touch
+   the CLI; `CursorMoved`/`BufEnter` may not. Async writes are
+   generation-guarded; visible cache values are replaced only after the write
+   succeeds.
+3. **Buffer identity**: `:bwipeout` of the list buffer while a dock is open —
+   the `BufWipeout`-once path closes panes and flips `disposed`; late callbacks
+   re-check it.
+4. **Keymaps**: browser buffers get their own buffer-local maps + augroup
+   cleanup; the pane-buffer displaced-map machinery in `keymaps.lua` stays
+   untouched.
+5. **Engine window churn**: the engine reshapes the tab on panel toggles/file
+   switches; re-validate docks (a `shows()`-style predicate) and re-dock if the
+   anchor died.
+6. **Focus fights**: `notes.jump` moves the diff cursor; decide explicitly
+   whether the list cursor stays or follows (engine's `sync_cursor` does the
+   reverse deliberately).
+7. **Multi-note locations and stale lines**: several notes can share a target;
+   the detail pane shows siblings; jumping to a stale line surfaces the
+   existing stale-location error.
+8. **Full re-render discipline**: re-render only on mutation/width change,
+   never on `CursorMoved`; keep rows cheap (one line each, truncated).
+9. **Legacy deletion safety**: cleanup deletes only recognized legacy scoped
+   `.db`/`.db.wal` files whose pid matches the current canonical project's pid.
+   A file created under a non-canonical alias pid is simply **not recognized**
+   (safe); the project DB `<pid>.db`, other projects, unknown files, and
+   review.nvim data are never touched. Failures are reported, never presented
+   as migration success.
+10. **Alias canonicalization**: realpath the identity before hashing so
+    `/var` vs `/private/var` cannot create distinct projects or unsafe deletion
+    matches.
+11. **Worktree identity**: linked worktrees resolve to the main checkout's
+    root via the common Git dir; verify against the CI-pinned Git behavior and
+    do not silently merge unrelated roots.
+12. **Quick-add refresh**: quick-add must refresh an already-open project
+    browser after durable success (existing defect; spec rule already requires
+    it). Refresh marks and browsers only after the write succeeds — never a
+    second write from completion effects.
+13. **Project cache invalidation on clear**: schema memo and project cache
+    invalidate only after durable clear success, including an already-absent
+    file; a failed clear preserves both.
+14. **Engine-version evidence**: CI still checks out `d760271`; final
+    integration must select and pin a compatible engine SHA, rerun live suites
+    against that exact revision, and record it.
 
-## 7. Decided micro-decisions (Phase 0)
+## 7. Decided micro-decisions
 
-- **Resolved toggle: `<Space>`.** It is buffer-local to diffnotes' read-only list. The
-  engine uses `<Space>` for staging/toggling in panel, folder, and action buffers, not in
-  `log_view`'s list, so those mappings do not collide. Live keyhelp must reflect remaps or
-  disabling rather than hard-coding this default.
-- **Resolved notes do not sink.** Recency (`modified_at ?? created_at` descending, `id`
-  ascending) is the only order. This matches the Allium `RecencyThenStableId` invariant
-  and generated ordering/resolve assertions.
-- **Diagnostics ships in Stage 0.** It is a scope-independent, read-only executable/query
-  health check. It does not open a browser, repair storage, or alter the legacy bare/list
-  command behavior before Stage 6.
+- **Absent-origin display fallback: the literal `"?"`.** A note without
+  `origin_commit_sha` renders `?` in the row's sha position; the sha is never
+  borrowed from the viewer's current review and never re-resolved during
+  rendering.
+- **Worktree identity: canonical common Git dir.** Project identity derives
+  from `git -C root rev-parse --git-common-dir` (resolved absolute +
+  realpath, then the working-tree root Git reports from there), so worktrees
+  of one repository share one project DB while unrelated roots/clones never
+  merge (§3.2). Verified with Git 2.56.1.
+- **Legacy cleanup trigger: one-time v3 initialization cleanup for the current
+  project.** User-authorized, at most once per project, deleting only
+  recognized legacy scoped files of the same canonical project (§3.4).
+- **Resolved toggle: `<Space>`.** Buffer-local to diffnotes' read-only list.
+  Live keyhelp must reflect remaps or disabling rather than hard-coding this
+  default.
+- **Resolved notes do not sink.** Recency (`modified_at ?? created_at`
+  descending, `id` ascending) is the only order. This matches the Allium
+  `RecencyThenStableId` invariant and generated ordering/resolve assertions.
+- **Diagnostics ships in Stage 0.** It is a project-independent, read-only
+  executable/query health check. It does not open a browser, repair storage,
+  or alter legacy command behavior.
 
-## 8. Phase 0 verification record
+## 8. Phase 0 verification record (retained evidence)
 
-- **Storage/migration:** `storage.lua` at the reviewed base has v1 `created_at INTEGER NOT
-  NULL`, the three tagged target row shapes above, and `ON CONFLICT DO NOTHING`. A scratch
-  DuckDB v2.0.1 probe created a real v1 file, ran the transaction in §3.1, and read back
-  `modified_at = NULL`, `resolved = false`, and `schema_version = "2"`; `-readonly` then
-  queried the existing file successfully. The no-file `-readonly` restriction remains why
-  `ensure_schema` precedes scoped SELECTs.
-- **Rows/scopes:** `model.lua` uses `line` and `first`/`last`, not the SQL `start_line`/
-  `end_line` names. `scope.lua` currently returns only `key` and `label`; revision helpers
-  resolve short ids but do not expose them as fields. Stage 1 must therefore add metadata,
-  not merely read an already-present `short_sha`. Capture it at scope resolution rather
-  than spawning Git from row rendering.
-- **Browser evidence:** pinned engine `4523098:lua/diffbandit/util/log_view.lua` confirms
-  one header row (`commits[N]` at N+1), `bufhidden=hide`, non-entering split windows,
-  `shows()` validation, scheduled unused-buffer disposal, once-only `BufWipeout`, live
-  keyhelp, and 150 ms idle follow. Its detail buffer is read-only, so compose needs a new
-  lifecycle rather than a renamed detail pane.
-- **Engine premise correction:** local `3ee98b8` is a verified descendant of `4523098`.
-  `log_view.lua`, `keyhelp.lua`, `ui.lua`, and `config.lua` are unchanged between them;
-  `events.lua` and `session/init.lua` have later changes. Pattern review used the required
-  pinned revision; later live runs use the local descendant and are labeled accordingly.
-- **CI premises:** both DuckDB install steps used `releases/latest` before Stage 0. Neither
-  contained the suspected `github.com//duckdb` double slash. The integration engine ref was
-  (and in Stage 0 remains) `d760271`; changing that is deferred to the compatible-engine
-  integration work, not hidden inside the DuckDB pin.
-- **Design-artifact wording:** where the Archify cards say “line/hunk” or “resolve scope”,
-  this plan's reviewed target-only anchor and note-resolution semantics take precedence.
-  Visible refresh follows durable success; the workflow card's “cache + DuckDB” wording is
-  not permission to update the cache first.
-- **Generated coverage:** 147/147 obligation markers are preserved and staged according to
-  `docs/generated-test-stages.md`. No generated Stage 2 storage-migration spec exists, so
-  that stage must add real migration and mutation tests rather than claiming coverage from
-  the marker total.
+- **Storage/migration:** the reviewed base persisted v1/v2 per-scope files;
+  those observations remain valid as *legacy* behavior now superseded by v3 +
+  one-time cleanup. DuckDB v2.0.1 probes, `-readonly` restrictions, and the
+  `ensure_schema`-before-SELECTs ordering still apply to the single project DB.
+- **Rows/scopes (legacy):** `model.lua` uses `line` and `first`/`last`, not the
+  SQL `start_line`/`end_line` names. Origin metadata (branch/oid/sha) is
+  captured at note creation from the resolved review origin, not re-resolved
+  during rendering.
+- **Browser evidence:** pinned engine `4523098:lua/diffbandit/util/log_view.lua`
+  confirms one header row (`commits[N]` at N+1), `bufhidden=hide`, non-entering
+  split windows, `shows()` validation, scheduled unused-buffer disposal,
+  once-only `BufWipeout`, live keyhelp, and 150 ms idle follow. Its detail
+  buffer is read-only, so compose needs a new lifecycle rather than a renamed
+  detail pane.
+- **Engine premise correction:** local `3ee98b8` is a verified descendant of
+  `4523098`. `log_view.lua`, `keyhelp.lua`, `ui.lua`, and `config.lua` are
+  unchanged between them; `events.lua` and `session/init.lua` have later
+  changes. Pattern review used the required pinned revision; later live runs
+  use the local descendant and are labeled accordingly.
+- **CI premises:** both DuckDB install steps used `releases/latest` before
+  Stage 0. The integration engine ref is `d760271`; changing that is deferred
+  to the compatible-engine integration work, not hidden inside the DuckDB pin.
+- **Design-artifact wording:** where the Archify cards say “line/hunk” or
+  “resolve scope”, this plan's reviewed target-only anchor and note-resolution
+  semantics take precedence. Visible refresh follows durable success.
+- **Generated coverage:** the 147-marker staging described the superseded
+  scope-keyed model. The spec rewrite re-derives obligations; reconciliation
+  and marker updates land with the implementation stages per
+  `docs/generated-test-stages.md`.
