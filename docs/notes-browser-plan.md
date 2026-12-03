@@ -24,6 +24,12 @@ idle-debounced follow, `BufWipeout`-once disposal, and live keyhelp.
 
 1. **Scope-keyed lifecycle first.** Notes and the browser key off commit sha + branch name;
    both outlive a closed review. Revision scopes stay pinned to resolved commits.
+   Canonical keys use full resolved Git object IDs; `commit_sha`/`short_sha`
+   retain the short display form. Worktrees combine project + encoded branch +
+   full HEAD, while detached worktrees remain distinct from commit reviews.
+   Range and merge-base rows display the resolved tip short SHA. The pre-release
+   identity change leaves branch-only and short-SHA-keyed databases untouched,
+   but does not import, migrate, or expose them under the new keys.
 2. **Per-scope DB files** under `stdpath("data")/diffnotes/` (revised from an earlier
    single-DB-per-installation requirement after the 2026-12-02 storage investigation:
    browser reads are cache-served either way, and one global file would add row-based

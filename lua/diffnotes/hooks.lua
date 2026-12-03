@@ -68,14 +68,19 @@ function M.on_session_open(snapshot)
     return
   end
   local tabpage = snapshot.tabpage
-  -- A commit/range/merge-base command stages the scope before opening; otherwise
-  -- resolve the worktree scope from the snapshot's git root.
+  -- Command openers stage the scope before opening; reviews opened directly
+  -- through DiffBandit resolve the worktree scope from the engine snapshot.
   local scope = session.take_pending_scope()
   if scope == nil then
-    scope = scope_mod.resolve(snapshot.git_root)
+    if not snapshot.git_root then
+      vim.notify("diffnotes: not a git repository", vim.log.levels.ERROR)
+      return
+    end
+    local err
+    scope, err = scope_mod.resolve(snapshot.git_root)
     if scope == nil then
-      -- Not a resolvable git scope: fall back to a filename-safe project identity.
-      scope = { key = scope_mod.project_id(snapshot.git_root or "unknown"), label = nil }
+      vim.notify("diffnotes: " .. (err or "failed to resolve note scope"), vim.log.levels.ERROR)
+      return
     end
   end
   session.capture(tabpage, snapshot, scope)

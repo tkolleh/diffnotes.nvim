@@ -18,8 +18,11 @@ function M.load(scope_key)
   if not notes then
     return nil, err
   end
+  for _, note in ipairs(notes) do
+    note.scope = scope_key
+  end
   cache[scope_key] = notes
-  return notes
+  return vim.deepcopy(notes)
 end
 
 --- Add a note to a scope, persisting it. Returns note | nil, err.
@@ -28,14 +31,16 @@ end
 ---@return table|nil
 ---@return string|nil
 function M.add(scope_key, note)
-  local ok, err = storage.insert(scope_key, note)
+  local stored = vim.deepcopy(note)
+  stored.scope = scope_key
+  local ok, err = storage.insert(scope_key, stored)
   if not ok then
     return nil, err
   end
   local list = cache[scope_key] or {}
-  list[#list + 1] = note
+  list[#list + 1] = stored
   cache[scope_key] = list
-  return note
+  return vim.deepcopy(stored)
 end
 
 --- Cached notes for a scope (a new array), or {} when not loaded.
@@ -45,7 +50,7 @@ function M.for_scope(scope_key)
   local list = cache[scope_key] or {}
   local out = {}
   for i = 1, #list do
-    out[i] = list[i]
+    out[i] = vim.deepcopy(list[i])
   end
   return out
 end

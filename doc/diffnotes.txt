@@ -109,8 +109,10 @@ Implemented:
     :DiffNotes merge-base BASE [TIP]  review the fork point to TIP
 
 Revision scopes are pinned: every ref (branch, tag, or HEAD) is resolved to its
-commit id when the review opens, so a review is a stable snapshot of a specific
-comparison. A root commit (no parent) reviews the entire initial commit.
+full commit object id when the review opens, so a review is a stable snapshot of
+a specific comparison. Worktree scopes combine the project, encoded branch, and
+resolved HEAD object id. Short SHAs are retained for display only. A root commit
+(no parent) reviews the entire initial commit.
 
 ==============================================================================
 7. Installation                                              *diffnotes-install*
@@ -129,7 +131,10 @@ PATH. With lazy.nvim:
 <
 
 Notes live under `stdpath('data')/diffnotes/`, keyed by project and scope. Back
-up or move that directory to relocate notes. diffnotes uses distinct commands,
-help tags, and data paths from review.nvim, so the two can coexist.
+up or move that directory to relocate notes. The pre-release full-object-id
+identity change does not import, migrate, or delete older branch-only or
+short-SHA-keyed databases; they remain on disk but are not visible under the new
+scope keys. diffnotes uses distinct commands, help tags, and data paths from
+review.nvim, so the two can coexist.
 
 vim:tw=78:ts=8:noet:ft=help:norl:

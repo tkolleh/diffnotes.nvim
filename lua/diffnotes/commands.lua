@@ -12,20 +12,19 @@ local scope_mod = require("diffnotes.scope")
 
 local M = {}
 
+local open_scoped
+
 local function current_tab()
   return vim.api.nvim_get_current_tabpage()
 end
 
---- Open a working-tree diff via the engine.
+--- Resolve and stage the worktree scope before opening through the engine.
 function M.open()
-  if not diff.available() then
-    vim.notify("diffnotes: DiffBandit is not installed", vim.log.levels.ERROR)
-    return
-  end
-  local _, err = diff.open_worktree()
-  if err then
-    vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
-  end
+  open_scoped(function(root)
+    return scope_mod.resolve(root)
+  end, function()
+    return diff.open_worktree()
+  end)
 end
 
 --- Report DuckDB executable/query health without opening a scope database.
@@ -139,11 +138,11 @@ function M.close()
   end
 end
 
---- Shared revision-review opener: resolve the scope before opening so the
---- SessionOpen handler captures the right (revision) scope, not the branch.
+--- Shared review opener: resolve and stage the complete scope before opening so
+--- SessionOpen captures the same identity as the requested review.
 ---@param resolve_scope fun(root: string): table|nil, string|nil
 ---@param open_review fun(): table|nil, string|nil
-local function open_revision(resolve_scope, open_review)
+open_scoped = function(resolve_scope, open_review)
   if not diff.available() then
     vim.notify("diffnotes: DiffBandit is not installed", vim.log.levels.ERROR)
     return
@@ -169,7 +168,7 @@ end
 --- Open a single-commit review (rev vs its parent).
 ---@param rev string
 function M.commit(rev)
-  open_revision(function(root) return scope_mod.for_commit(root, rev) end,
+  open_scoped(function(root) return scope_mod.for_commit(root, rev) end,
     function() return diff.open_commit(rev) end)
 end
 
@@ -177,7 +176,7 @@ end
 ---@param base string
 ---@param tip string
 function M.range(base, tip)
-  open_revision(function(root) return scope_mod.for_range(root, base, tip) end,
+  open_scoped(function(root) return scope_mod.for_range(root, base, tip) end,
     function() return diff.open_range(base, tip) end)
 end
 
@@ -185,7 +184,7 @@ end
 ---@param base string
 ---@param tip string
 function M.merge_base(base, tip)
-  open_revision(function(root) return scope_mod.for_merge_base(root, base, tip) end,
+  open_scoped(function(root) return scope_mod.for_merge_base(root, base, tip) end,
     function() return diff.open_merge_base(base, tip) end)
 end
 

@@ -49,6 +49,9 @@ end
 local function rev_short(ref)
   return vim.fn.system({ "git", "-C", tmp, "rev-parse", "--short", ref }):gsub("%s+$", "")
 end
+local function rev_oid(ref)
+  return vim.fn.system({ "git", "-C", tmp, "rev-parse", ref }):gsub("%s+$", "")
+end
 
 write("base.txt", { "base" })
 git("init", "-q")
@@ -102,24 +105,32 @@ local scope1 = open_review(
   function() return diff.open_range(a_sha, b_sha) end)
 local att1 = session.get(vim.api.nvim_get_current_tabpage())
 ok(att1 and att1.storage_scope == scope1.key, "range scope captured (not the branch)")
+ok(scope1.pinned == true and scope1.branch_name == nil, "range scope is pinned and revision-only")
+ok(scope1.commit_oid == rev_oid(b_sha), "range identity uses the full resolved tip object id")
+ok(scope1.commit_sha == b_sha and scope1.short_sha == b_sha, "range display uses the resolved tip short SHA")
 local p1 = current_paths()
 ok(has(p1, "a-only.txt"), "direct range includes a-only.txt (base-only change)")
 ok(has(p1, "b-only.txt"), "direct range includes b-only.txt")
 
 -- 2. Merge-base excludes the base-only change.
 diff.close()
-open_review(
+local scope2 = open_review(
   function(root) return scope_mod.for_merge_base(root, a_sha, b_sha) end,
   function() return diff.open_merge_base(a_sha, b_sha) end)
+ok(scope2.pinned == true and scope2.commit_sha == b_sha, "merge-base display uses the pinned tip short SHA")
+ok(scope2.key:find("-mergebase-" .. rev_oid(a_sha) .. "-" .. rev_oid(b_sha), 1, true) ~= nil,
+  "merge-base identity contains both full object ids and its mode")
 local p2 = current_paths()
 ok(not has(p2, "a-only.txt"), "merge-base excludes a-only.txt")
 ok(has(p2, "b-only.txt"), "merge-base includes b-only.txt")
 
 -- 3. Single commit shows only that commit's own change.
 diff.close()
-open_review(
+local scope3 = open_review(
   function(root) return scope_mod.for_commit(root, b_sha) end,
   function() return diff.open_commit(b_sha) end)
+ok(scope3.pinned == true and scope3.commit_oid == rev_oid(b_sha), "single commit scope pins the full object id")
+ok(scope3.commit_sha == b_sha and scope3.short_sha == b_sha, "single commit display uses its short SHA")
 local p3 = current_paths()
 ok(has(p3, "b-only.txt"), "commit review shows the commit's own change")
 ok(not has(p3, "a-only.txt"), "commit review excludes unrelated changes")
