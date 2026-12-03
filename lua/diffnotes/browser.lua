@@ -315,7 +315,7 @@ function M.transition(state, event)
       return failure(scope_err)
     end
     if scope_key(next_state.scope) ~= scope_key(event.scope) then
-      return failure("cannot reopen a different scope in the same browser")
+      return failure("cannot reopen a different project in the same browser")
     end
     if next_state.lifecycle == "open" then
       return success(next_state, { effect("focus", next_state) })
@@ -2047,7 +2047,7 @@ end
 --- adapters; callback receives (notes|nil, err|nil). opts.context is opaque
 --- captured diff context retained for later compose/jump stages, never resolved
 --- during render.
----@param scope table canonical scope
+---@param scope table canonical scope value (project key plus review origin)
 ---@param notes table[]|nil cached notes
 ---@param opts table|nil ({ config, context, load, clear_project, notify, follow, now, defer, height, compose_width })
 ---@return table|nil snapshot
