@@ -1378,6 +1378,24 @@ function M.dispatch(scope, event)
   return dispatch_runtime(runtime, event)
 end
 
+--- Re-project an open browser from the cached store after an external durable
+--- mutation such as a quick-add. Cache-only: it never loads or writes storage.
+--- A missing, closed, or disposed browser is a silent no-op.
+---@param scope table|string
+---@return table|nil snapshot
+---@return string|nil error
+function M.notes_changed(scope)
+  local key = scope_key(scope)
+  local runtime = key and runtimes[key] or nil
+  if not runtime or runtime.state.lifecycle ~= "open" then
+    return nil
+  end
+  return dispatch_runtime(runtime, {
+    kind = "notes_changed",
+    notes = runtime.deps.for_scope(key),
+  })
+end
+
 --- Return the note at the current list cursor as a deep value copy. Row 1 and
 --- the empty-list placeholder return nil; selection never reads storage.
 ---@param scope table|string

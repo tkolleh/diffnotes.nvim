@@ -259,6 +259,8 @@ function M.resolve_note(scope_key, note_id, resolved, modified_at)
 end
 
 --- Add a note for `tabpage`, persist it in the current scope, and re-render.
+--- An open browser projection is re-projected from the store cache after the
+--- durable success; a projection failure is reported but never fails the add.
 ---@param tabpage number
 ---@param text string note body
 ---@param opts? table ({ range, file, author })
@@ -282,6 +284,17 @@ function M.add(tabpage, text, opts)
     return nil, serr
   end
   marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(att.storage_scope))
+  -- Quick-add persists outside the browser runtime; re-project any open browser
+  -- from the store cache (cache-only, never a second write). browser.lua
+  -- requires notes.lua at load, so require it lazily to avoid a cycle.
+  local browser = require("diffnotes.browser")
+  local called, projected, projection_err =
+    pcall(browser.notes_changed, att.scope or att.storage_scope)
+  if not called then
+    vim.notify("diffnotes: " .. tostring(projected), vim.log.levels.ERROR)
+  elseif not projected and projection_err ~= nil then
+    vim.notify("diffnotes: " .. tostring(projection_err), vim.log.levels.ERROR)
+  end
   return stored
 end
 
