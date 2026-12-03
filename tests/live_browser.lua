@@ -178,8 +178,8 @@ ok(opened.context and opened.context.tabpage == tab, "diff context is captured w
 
 local lines = vim.api.nvim_buf_get_lines(opened.list_buf, 0, -1, false)
 ok(lines[1] == "DiffNotes (1)", "header owns row 1")
-ok(lines[2] and lines[2]:find(scope.short_sha, 1, true) ~= nil,
-  "row uses captured scope short SHA: " .. vim.inspect({ row = lines[2], sha = scope.short_sha }))
+ok(lines[2] and lines[2]:find(note.commit_sha, 1, true) ~= nil,
+  "row uses the note's own origin sha: " .. vim.inspect({ row = lines[2], sha = note.commit_sha }))
 vim.api.nvim_win_set_cursor(opened.list_win, { 2, 0 })
 local selected = browser.selected_note(scope, opened.list_win)
 ok(selected and selected.id == note.id, "row N+1 selects the persisted note")
@@ -284,6 +284,19 @@ assert(browser.dispatch(scope, {
   notes = store.for_project(scope.key),
   generation = browser.snapshot(scope).state.generation,
 }))
+-- Direct add_target writes no origin: the row renders the documented ? sha
+-- fallback (a requirements change from the old viewer-scope borrowing).
+do
+  local stale_lines = vim.api.nvim_buf_get_lines(opened.list_buf, 0, -1, false)
+  local stale_row
+  for _, value in ipairs(stale_lines) do
+    if value:find("stale live note", 1, true) ~= nil then
+      stale_row = value
+    end
+  end
+  ok(stale_row ~= nil and stale_row:find("(?)", 1, true) ~= nil,
+    "origin-less note row renders the ? sha fallback: " .. vim.inspect(stale_row))
+end
 assert(select_note(opened, scope, stale.id))
 local stale_row = vim.api.nvim_win_get_cursor(opened.list_win)[1]
 invoke(opened.list_buf, "<CR>")

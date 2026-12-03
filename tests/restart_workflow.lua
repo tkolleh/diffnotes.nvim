@@ -10,7 +10,9 @@ vim.opt.rtp:prepend(here)
 
 local data_dir = vim.fn.tempname()
 vim.fn.mkdir(data_dir, "p")
-local scope = "restart-test"
+-- A realistic 12-hex project id: project keys are what persist across
+-- processes, not branch or commit identities.
+local scope = "feedfacebeef"
 vim.env.DIFFNOTES_DATA_DIR = data_dir
 
 local store = require("diffnotes.store")
@@ -22,6 +24,9 @@ local note = {
   text = "survives restart",
   target = model.target_line("a.txt", "left", 2),
   created_at = 12345,
+  branch_name = "origin-branch",
+  commit_oid = string.rep("a", 40),
+  commit_sha = "abc1234",
 }
 local added, err = store.add(scope, note)
 if not added then
