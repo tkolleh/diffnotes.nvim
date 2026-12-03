@@ -179,6 +179,14 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value;
   the main repository's Git dir in linked worktrees). If `--git-common-dir`
   proves unusable in a supported environment, fall back to hashing the
   realpath'd toplevel and treat worktrees as distinct projects (flagged).
+  - **Implementation note (Stage 3):** on Git 2.56.1 the documented
+    `git -C <canonical git dir> rev-parse --show-toplevel` fails with
+    "this operation must be run in a work tree", and a bare `--git-dir`
+    toplevel is cwd-dependent. The implemented equivalent is
+    `git --git-dir=<canonical common git dir> worktree list --porcelain`
+    (cwd-independent; the main worktree is listed first per git-worktree(1)),
+    realpath'd. `--path-format=absolute` is used for `--git-common-dir` with a
+    plain-`--git-common-dir` fallback for older Git.
 - `project_id` is the existing stable function fed the canonical root: the
   first 12 hex chars of `sha256(canonical_root)`. Keeping the hash input the
   canonical *root* (rather than the `.git` directory path) keeps `project_id`

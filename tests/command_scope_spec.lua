@@ -25,8 +25,8 @@ describe("diffnotes scoped review opening", function()
       notifications[#notifications + 1] = { message = message, level = level }
     end
     test_scope = {
-      identity = "canonical",
-      key = "canonical",
+      identity = "abcdef123456",
+      key = "abcdef123456",
       label = "main",
       project_root = "/repo",
       branch_name = "main",

@@ -57,10 +57,10 @@ describe("diffnotes quick-add refreshes an open browser", function()
   -- The load adapter mirrors browser_clear_command_spec: each invocation is a
   -- durable reload, so the counter proves the refresh never reloads.
   local function open_browser(loads)
-    return assert(browser.open(scope, store.for_scope(scope.key), {
+    return assert(browser.open(scope, store.for_project(scope.key), {
       load = function(_, callback)
         loads[1] = loads[1] + 1
-        callback(store.for_scope(scope.key), nil)
+        callback(store.for_project(scope.key), nil)
       end,
     }))
   end
@@ -135,9 +135,9 @@ describe("diffnotes quick-add refreshes an open browser", function()
   it("is a safe no-op after the browser is closed", function()
     focus_left(1)
     local review_win = vim.api.nvim_get_current_win()
-    assert(browser.open(scope, store.for_scope(scope.key), {
+    assert(browser.open(scope, store.for_project(scope.key), {
       load = function(_, callback)
-        callback(store.for_scope(scope.key), nil)
+        callback(store.for_project(scope.key), nil)
       end,
     }))
     browser.close(scope)

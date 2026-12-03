@@ -52,7 +52,7 @@ local function refresh(tabpage, snapshot)
   if not att then
     return
   end
-  marks.refresh(tabpage, snapshot, store.for_scope(att.storage_scope))
+  marks.refresh(tabpage, snapshot, store.for_project(att.storage_scope))
 end
 
 local function detach(tabpage)

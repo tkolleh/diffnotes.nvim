@@ -50,12 +50,12 @@ describe("diffnotes browser Stage 4 runtime", function()
       assert.is_not_nil(store.add(scope.key, note))
     end
     opts.load = opts.load or function(_, callback)
-      callback(store.for_scope(scope.key), nil)
+      callback(store.for_project(scope.key), nil)
     end
     opts.notify = opts.notify or function(message)
       messages[#messages + 1] = message
     end
-    local opened, err = browser.open(scope, store.for_scope(scope.key), opts)
+    local opened, err = browser.open(scope, store.for_project(scope.key), opts)
     assert.is_nil(err)
     assert.is_not_nil(opened)
     return opened
@@ -96,7 +96,7 @@ describe("diffnotes browser Stage 4 runtime", function()
     assert.are.same({ "" }, vim.api.nvim_buf_get_lines(opened.compose_buf, 0, -1, false))
     assert.are.same(1, refreshes)
 
-    local added = store.for_scope(scope.key)[1]
+    local added = store.for_project(scope.key)[1]
     assert.are.same("first line\nsecond line", added.text)
     assert.are.same(existing.target, added.target)
     assert.are.same(scope.key, added.scope)
@@ -136,12 +136,12 @@ describe("diffnotes browser Stage 4 runtime", function()
 
     save_compose(opened, { "" })
     assert.is_not_nil(browser.snapshot(scope).state.draft)
-    assert.are.same(existing.text, store.for_scope(scope.key)[1].text)
+    assert.are.same(existing.text, store.for_project(scope.key)[1].text)
     assert.is_true(vim.api.nvim_get_option_value("modified", { buf = opened.compose_buf }))
     assert.are.same("diffnotes.browser: empty note", messages[#messages])
 
     save_compose(opened, { "new first", "new second" })
-    local updated = store.for_scope(scope.key)[1]
+    local updated = store.for_project(scope.key)[1]
     assert.are.same("new first\nnew second", updated.text)
     assert.are.same(existing.created_at, updated.created_at)
     assert.are.same(existing.target, updated.target)
@@ -166,7 +166,7 @@ describe("diffnotes browser Stage 4 runtime", function()
     invoke(opened.compose_buf, "<Esc>")
     assert.are.same(0, update_calls)
     assert.is_nil(browser.snapshot(scope).state.draft)
-    assert.are.same(existing.text, store.for_scope(scope.key)[1].text)
+    assert.are.same(existing.text, store.for_project(scope.key)[1].text)
     assert.are.same(opened.list_win, vim.api.nvim_get_current_win())
   end)
 
@@ -195,7 +195,7 @@ describe("diffnotes browser Stage 4 runtime", function()
     invoke(opened.list_buf, "e")
     save_compose(opened, { "also not durable" })
     assert.is_not_nil(browser.snapshot(scope).state.draft)
-    assert.are.same(existing.text, store.for_scope(scope.key)[1].text)
+    assert.are.same(existing.text, store.for_project(scope.key)[1].text)
     assert.are.same("injected update failure", messages[#messages])
   end)
 
@@ -221,7 +221,7 @@ describe("diffnotes browser Stage 4 runtime", function()
     assert.is_nil(saved)
     assert.matches("note already exists", err)
     assert.are.same(0, add_calls)
-    assert.are.same(existing.text, store.for_scope(scope.key)[1].text)
+    assert.are.same(existing.text, store.for_project(scope.key)[1].text)
   end)
 
   it("keeps failed delete/resolve visible and honors confirmation default No", function()
@@ -245,7 +245,7 @@ describe("diffnotes browser Stage 4 runtime", function()
     assert.are.same("injected delete failure", messages[#messages])
 
     invoke(opened.list_buf, "<Space>")
-    assert.is_false(store.for_scope(scope.key)[1].resolved)
+    assert.is_false(store.for_project(scope.key)[1].resolved)
     assert.is_false(browser.snapshot(scope).state.ordered_notes[1].resolved)
     assert.are.same("injected resolve failure", messages[#messages])
 
@@ -276,7 +276,7 @@ describe("diffnotes browser Stage 4 runtime", function()
     invoke(opened.list_buf, "d")
     assert.are.same({ "newer" }, vim.tbl_map(function(note)
       return note.id
-    end, store.for_scope(scope.key)))
+    end, store.for_project(scope.key)))
     assert.are.same(2, vim.api.nvim_win_get_cursor(opened.list_win)[1])
     assert.are.same("newer", browser.selected_note(scope, opened.list_win).id)
   end)
@@ -365,13 +365,13 @@ describe("diffnotes browser Stage 4 runtime", function()
     vim.api.nvim_set_current_win(opened.list_win)
 
     invoke(opened.list_buf, "<Space>")
-    local resolved = store.for_scope(scope.key)[1]
+    local resolved = store.for_project(scope.key)[1]
     assert.is_true(resolved.resolved)
     assert.is_not_nil(resolved.modified_at)
     assert.is_true(browser.snapshot(scope).state.ordered_notes[1].resolved)
 
     invoke(opened.list_buf, "<Space>")
-    assert.is_false(store.for_scope(scope.key)[1].resolved)
+    assert.is_false(store.for_project(scope.key)[1].resolved)
     assert.is_false(browser.snapshot(scope).state.ordered_notes[1].resolved)
   end)
 

@@ -689,7 +689,7 @@ local function default_refresh_marks(key)
   for _, tabpage in ipairs(session.attached_tabs()) do
     local attachment = session.get(tabpage)
     if attachment and attachment.storage_scope == key then
-      marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(key))
+      marks.refresh(tabpage, diff.get_session(tabpage), store.for_project(key))
     end
   end
 end
@@ -702,7 +702,7 @@ local function make_deps(opts, previous)
   previous = previous or {}
   return {
     load = opts.load or previous.load or default_load,
-    clear_scope = opts.clear_scope or previous.clear_scope or store.clear_scope,
+    clear_project = opts.clear_project or previous.clear_project or store.clear_project,
     notify = opts.notify or previous.notify or default_notify,
     build_target = opts.build_target or previous.build_target or note_actions.build_target,
     add_target = opts.add_target or previous.add_target or note_actions.add_target,
@@ -717,7 +717,7 @@ local function make_deps(opts, previous)
     end,
     defer = opts.defer or previous.defer or vim.defer_fn,
     confirm = opts.confirm or previous.confirm or default_confirm,
-    for_scope = opts.for_scope or previous.for_scope or store.for_scope,
+    for_project = opts.for_project or previous.for_project or store.for_project,
     refresh_marks = opts.refresh_marks or previous.refresh_marks or default_refresh_marks,
   }
 end
@@ -1329,7 +1329,7 @@ local function dispatch_mutation(runtime, event)
   end
   local changed, change_err = dispatch_runtime(runtime, {
     kind = "notes_changed",
-    notes = runtime.deps.for_scope(runtime.key),
+    notes = runtime.deps.for_project(runtime.key),
     generation = generation,
   })
   if not changed then
@@ -1353,7 +1353,7 @@ dispatch_runtime = function(runtime, event)
   end
 
   if event.kind == "clear_confirmed" then
-    local ok, cleared, clear_err = pcall(runtime.deps.clear_scope, runtime.key)
+    local ok, cleared, clear_err = pcall(runtime.deps.clear_project, runtime.key)
     if not ok then
       return nil, tostring(cleared)
     end
@@ -1392,7 +1392,7 @@ function M.notes_changed(scope)
   end
   return dispatch_runtime(runtime, {
     kind = "notes_changed",
-    notes = runtime.deps.for_scope(key),
+    notes = runtime.deps.for_project(key),
   })
 end
 
@@ -2032,13 +2032,14 @@ local function install_autocmds(runtime)
 end
 
 --- Open, focus, or reopen a scope's browser. The initial projection comes from
---- store.for_scope when notes is nil; only the load effect reads durable storage.
---- opts.load(scope_key, callback) supports synchronous or deferred adapters;
---- callback receives (notes|nil, err|nil). opts.context is opaque captured diff
---- context retained for later compose/jump stages, never resolved during render.
+--- store.for_project when notes is nil; only the load effect reads durable
+--- storage. opts.load(scope_key, callback) supports synchronous or deferred
+--- adapters; callback receives (notes|nil, err|nil). opts.context is opaque
+--- captured diff context retained for later compose/jump stages, never resolved
+--- during render.
 ---@param scope table canonical scope
 ---@param notes table[]|nil cached notes
----@param opts table|nil ({ config, context, load, clear_scope, notify, follow, now, defer, height, compose_width })
+---@param opts table|nil ({ config, context, load, clear_project, notify, follow, now, defer, height, compose_width })
 ---@return table|nil snapshot
 ---@return string|nil error
 function M.open(scope, notes, opts)
@@ -2056,7 +2057,7 @@ function M.open(scope, notes, opts)
   end
 
   if notes == nil and not was_open then
-    notes = store.for_scope(key)
+    notes = store.for_project(key)
   end
   local result, err = M.transition(runtime and runtime.state or nil, {
     kind = "open",

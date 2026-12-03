@@ -140,7 +140,7 @@ function M.clear()
       generation = current.state.generation,
     })
   else
-    ok, err = store.clear_scope(att.storage_scope)
+    ok, err = store.clear_project(att.storage_scope)
   end
   if not ok then
     vim.notify("diffnotes: " .. (err or "clear failed"), vim.log.levels.ERROR)

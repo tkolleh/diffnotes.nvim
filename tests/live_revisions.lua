@@ -118,8 +118,9 @@ local scope2 = open_review(
   function(root) return scope_mod.for_merge_base(root, a_sha, b_sha) end,
   function() return diff.open_merge_base(a_sha, b_sha) end)
 ok(scope2.pinned == true and scope2.commit_sha == b_sha, "merge-base display uses the pinned tip short SHA")
-ok(scope2.key:find("-mergebase-" .. rev_oid(a_sha) .. "-" .. rev_oid(b_sha), 1, true) ~= nil,
-  "merge-base identity contains both full object ids and its mode")
+ok(scope2.key == scope1.key, "merge-base shares the project key with the range review")
+ok(scope2.commit_oid == rev_oid(b_sha), "merge-base origin keeps the full resolved tip object id")
+ok(scope2.key:find("-", 1, true) == nil, "project key is the bare project id (no mode or object ids)")
 local p2 = current_paths()
 ok(not has(p2, "a-only.txt"), "merge-base excludes a-only.txt")
 ok(has(p2, "b-only.txt"), "merge-base includes b-only.txt")
@@ -130,6 +131,7 @@ local scope3 = open_review(
   function(root) return scope_mod.for_commit(root, b_sha) end,
   function() return diff.open_commit(b_sha) end)
 ok(scope3.pinned == true and scope3.commit_oid == rev_oid(b_sha), "single commit scope pins the full object id")
+ok(scope3.key == scope1.key, "commit review shares the project key")
 ok(scope3.commit_sha == b_sha and scope3.short_sha == b_sha, "single commit display uses its short SHA")
 local p3 = current_paths()
 ok(has(p3, "b-only.txt"), "commit review shows the commit's own change")

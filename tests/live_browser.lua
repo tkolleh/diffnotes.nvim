@@ -229,7 +229,7 @@ ok(drafting.state.draft and vim.deep_equal(drafting.state.draft.anchor,
   model.target_line("a.txt", "left", 2)), "i on a non-note row captures the diff target before focus")
 save_compose(opened, { "browser added", "second line" })
 local added
-for _, value in ipairs(store.for_scope(scope.key)) do
+for _, value in ipairs(store.for_project(scope.key)) do
   if value.text == "browser added\nsecond line" then
     added = value
   end
@@ -253,11 +253,11 @@ ok(persisted_added ~= nil and persisted_added.text == "edited first\nedited seco
 opened = assert(browser.open(scope, nil, { confirm = function() return 1 end }))
 assert(select_note(opened, scope, added.id))
 invoke(opened.list_buf, "d")
-ok(find_note(store.for_scope(scope.key), added.id) ~= nil, "delete confirmation No preserves the note")
+ok(find_note(store.for_project(scope.key), added.id) ~= nil, "delete confirmation No preserves the note")
 opened = assert(browser.open(scope, nil, { confirm = function() return 2 end }))
 assert(select_note(opened, scope, added.id))
 invoke(opened.list_buf, "d")
-ok(find_note(store.for_scope(scope.key), added.id) == nil, "delete confirmation Yes removes only the selected id")
+ok(find_note(store.for_project(scope.key), added.id) == nil, "delete confirmation Yes removes only the selected id")
 
 -- Detail contains real content, and manual jump focuses the actual left window.
 assert(select_note(opened, scope, note.id))
@@ -281,7 +281,7 @@ local stale = assert(notes.add_target(scope.key, "stale live note",
   model.target_line("a.txt", "left", 99), { author = "tester" }))
 assert(browser.dispatch(scope, {
   kind = "notes_changed",
-  notes = store.for_scope(scope.key),
+  notes = store.for_project(scope.key),
   generation = browser.snapshot(scope).state.generation,
 }))
 assert(select_note(opened, scope, stale.id))
@@ -289,12 +289,12 @@ local stale_row = vim.api.nvim_win_get_cursor(opened.list_win)[1]
 invoke(opened.list_buf, "<CR>")
 ok(vim.api.nvim_get_current_win() == opened.list_win
   and vim.api.nvim_win_get_cursor(opened.list_win)[1] == stale_row
-  and find_note(store.for_scope(scope.key), stale.id).target.line == 99
+  and find_note(store.for_project(scope.key), stale.id).target.line == 99
   and browser.snapshot(scope).state.follow_suppressed == false,
   "stale jump preserves list focus/cursor and the stored target")
 assert(select_note(opened, scope, stale.id))
 invoke(opened.list_buf, "d")
-ok(find_note(store.for_scope(scope.key), stale.id) == nil, "stale fixture is deleted after the jump check")
+ok(find_note(store.for_project(scope.key), stale.id) == nil, "stale fixture is deleted after the jump check")
 
 -- Inject one failed adapter call into the live UI; the draft and cache survive.
 opened = assert(browser.open(scope, nil, {
@@ -349,7 +349,7 @@ local second_note = assert(notes.add_target(scope.key, "follow right b",
   model.target_line("b.txt", "right", 2), { author = "tester" }))
 assert(browser.dispatch(scope, {
   kind = "notes_changed",
-  notes = store.for_scope(scope.key),
+  notes = store.for_project(scope.key),
   generation = handed.state.generation,
 }))
 

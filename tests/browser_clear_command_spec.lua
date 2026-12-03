@@ -49,9 +49,9 @@ describe("diffnotes clear command browser integration", function()
   end)
 
   it("performs one durable reset and clears the visible browser projection", function()
-    opened = assert(browser.open(scope, store.for_scope(scope.key), {
+    opened = assert(browser.open(scope, store.for_project(scope.key), {
       load = function(_, callback)
-        callback(store.for_scope(scope.key), nil)
+        callback(store.for_project(scope.key), nil)
       end,
     }))
     vim.cmd("DiffNotes clear")
@@ -64,11 +64,11 @@ describe("diffnotes clear command browser integration", function()
   end)
 
   it("preserves durable and visible notes when the reset fails", function()
-    opened = assert(browser.open(scope, store.for_scope(scope.key), {
+    opened = assert(browser.open(scope, store.for_project(scope.key), {
       load = function(_, callback)
-        callback(store.for_scope(scope.key), nil)
+        callback(store.for_project(scope.key), nil)
       end,
-      clear_scope = function()
+      clear_project = function()
         return nil, "injected clear failure"
       end,
     }))

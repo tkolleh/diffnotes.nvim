@@ -194,7 +194,10 @@ function M.resolve(tabpage, range, file)
 end
 
 --- Build a complete new note without performing storage I/O. opts may supply
---- id/author/now when a pure browser completion has already fixed those values.
+--- id/author/now when a pure browser completion has already fixed those values,
+--- and origin ({ branch_name, commit_oid, commit_sha }) captured from the
+--- current review. Origin fields are informational only; an absent origin
+--- leaves all three nil.
 ---@param scope_key string
 ---@param text string
 ---@param note_target table
@@ -218,6 +221,10 @@ function M.build_target(scope_key, text, note_target, opts)
   note.created_at = opts.now or opts.created_at or os.time()
   note.modified_at = nil
   note.resolved = false
+  local origin = opts.origin or {}
+  note.branch_name = origin.branch_name
+  note.commit_oid = origin.commit_oid
+  note.commit_sha = origin.commit_sha
   return note
 end
 
@@ -258,7 +265,9 @@ function M.resolve_note(scope_key, note_id, resolved, modified_at)
   return store.resolve(scope_key, note_id, resolved, modified_at or os.time())
 end
 
---- Add a note for `tabpage`, persist it in the current scope, and re-render.
+--- Add a note for `tabpage`, persist it in the current project, and re-render.
+--- The note's origin is captured from the attachment's review scope; notes
+--- added outside a review (or without a scope) stay nil-origin.
 --- An open browser projection is re-projected from the store cache after the
 --- durable success; a projection failure is reported but never fails the add.
 ---@param tabpage number
@@ -279,11 +288,17 @@ function M.add(tabpage, text, opts)
   if not t then
     return nil, err
   end
-  local stored, serr = M.add_target(att.storage_scope, text, t, opts)
+  local origin = att.scope and {
+    branch_name = att.scope.branch_name,
+    commit_oid = att.scope.commit_oid,
+    commit_sha = att.scope.commit_sha,
+  } or nil
+  local add_opts = vim.tbl_extend("force", { origin = origin }, opts)
+  local stored, serr = M.add_target(att.storage_scope, text, t, add_opts)
   if not stored then
     return nil, serr
   end
-  marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(att.storage_scope))
+  marks.refresh(tabpage, diff.get_session(tabpage), store.for_project(att.storage_scope))
   -- Quick-add persists outside the browser runtime; re-project any open browser
   -- from the store cache (cache-only, never a second write). browser.lua
   -- requires notes.lua at load, so require it lazily to avoid a cycle.
@@ -298,7 +313,7 @@ function M.add(tabpage, text, opts)
   return stored
 end
 
---- List the current scope's notes.
+--- List the current project's notes.
 ---@param tabpage number
 ---@return table[]|nil
 ---@return string|nil
@@ -307,7 +322,7 @@ function M.list(tabpage)
   if not att then
     return nil, "no diffnotes attachment"
   end
-  return store.for_scope(att.storage_scope)
+  return store.for_project(att.storage_scope)
 end
 
 local function source_path(snapshot, bufnr)
@@ -454,7 +469,7 @@ function M.jump(tabpage, note, opts)
   -- Same-entry reloads do not emit FileChanged, so refresh marks explicitly.
   local att = session.get(tabpage)
   if att then
-    marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(att.storage_scope))
+    marks.refresh(tabpage, diff.get_session(tabpage), store.for_project(att.storage_scope))
   end
   return true
 end
@@ -577,7 +592,7 @@ function M.follow(tabpage, note, opts)
 
   local att = session.get(tabpage)
   if att then
-    marks.refresh(tabpage, diff.get_session(tabpage), store.for_scope(att.storage_scope))
+    marks.refresh(tabpage, diff.get_session(tabpage), store.for_project(att.storage_scope))
   end
   restore_follow_focus(origin)
   return true
@@ -592,7 +607,7 @@ function M.export_markdown(tabpage)
   if not att then
     return nil, "no diffnotes attachment"
   end
-  local list = store.for_scope(att.storage_scope)
+  local list = store.for_project(att.storage_scope)
   if #list == 0 then
     return nil, "no notes to export"
   end

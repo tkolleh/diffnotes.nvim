@@ -252,7 +252,7 @@ describe("diffnotes.browser Neovim runtime", function()
     local note = h.note(scope, "keep", 100)
     local should_clear = false
     local opened = open_with_notes(scope, { note }, {
-      clear_scope = function()
+      clear_project = function()
         if not should_clear then
           return nil, "clear failed"
         end

@@ -55,7 +55,7 @@ describe("diffnotes.store", function()
     assert.is_not_nil(store.add("A", tied_c))
     assert.is_not_nil(store.add("A", modified))
     assert.is_not_nil(store.add("A", tied_a))
-    assert.are.same({ "d", "a", "c", "b" }, ids(store.for_scope("A")))
+    assert.are.same({ "d", "a", "c", "b" }, ids(store.for_project("A")))
   end)
 
   it("normalizes add before persistence without mutating the caller", function()
@@ -72,8 +72,8 @@ describe("diffnotes.store", function()
 
     added.text = "caller mutation"
     added.target.line = 99
-    assert.are.same("persisted", store.for_scope("A")[1].text)
-    assert.are.same(1, store.for_scope("A")[1].target.line)
+    assert.are.same("persisted", store.for_project("A")[1].text)
+    assert.are.same(1, store.for_project("A")[1].target.line)
 
     store.reset()
     local loaded = assert(store.load("A"))
@@ -86,7 +86,7 @@ describe("diffnotes.store", function()
 
   it("returns deep value copies from load and every getter", function()
     store.add("A", note("1", "original", 100))
-    local scoped = store.for_scope("A")
+    local scoped = store.for_project("A")
     scoped[1].text = "scoped mutation"
     scoped[1].target.line = 99
     scoped[1].scope = "foreign"
@@ -99,7 +99,7 @@ describe("diffnotes.store", function()
     loaded[1].text = "load mutation"
     loaded[1].target.line = 97
 
-    local current = store.for_scope("A")[1]
+    local current = store.for_project("A")[1]
     assert.are.same("original", current.text)
     assert.are.same(1, current.target.line)
     assert.are.same("A", current.scope)
@@ -119,7 +119,7 @@ describe("diffnotes.store", function()
 
   it("updates only body and modification time and persists the result", function()
     store.add("A", note("1", "before", 100))
-    local candidate = store.for_scope("A")[1]
+    local candidate = store.for_project("A")[1]
     candidate.text = "after"
     candidate.modified_at = 200
     candidate.author = "mallory"
@@ -148,21 +148,21 @@ describe("diffnotes.store", function()
   it("re-sorts after update", function()
     store.add("A", note("a", "older", 100))
     store.add("A", note("b", "newer", 200))
-    local candidate = store.for_scope("A")[1]
+    local candidate = store.for_project("A")[1]
     assert.are.same("b", candidate.id)
-    candidate = store.for_scope("A")[2]
+    candidate = store.for_project("A")[2]
     candidate.text = "newest"
     candidate.modified_at = 300
 
     assert.is_not_nil(store.update("A", candidate))
-    assert.are.same({ "a", "b" }, ids(store.for_scope("A")))
+    assert.are.same({ "a", "b" }, ids(store.for_project("A")))
   end)
 
   it("deletes only the selected note and persists the deletion", function()
     store.add("A", note("a", "remove", 100))
     store.add("A", note("b", "keep", 200))
     assert.is_true(store.delete("A", "a"))
-    assert.are.same({ "b" }, ids(store.for_scope("A")))
+    assert.are.same({ "b" }, ids(store.for_project("A")))
 
     store.reset()
     assert.are.same({ "b" }, ids(store.load("A")))
@@ -176,7 +176,7 @@ describe("diffnotes.store", function()
     assert.is_nil(err)
     assert.is_true(resolved.resolved)
     assert.are.same(300, resolved.modified_at)
-    assert.are.same({ "a", "b" }, ids(store.for_scope("A")))
+    assert.are.same({ "a", "b" }, ids(store.for_project("A")))
 
     local unresolved = store.resolve("A", "a", false, 400)
     assert.is_false(unresolved.resolved)
@@ -191,7 +191,7 @@ describe("diffnotes.store", function()
 
   it("validates note existence and modification time before writes", function()
     store.add("A", note("a", "visible", 100))
-    local before = store.for_scope("A")
+    local before = store.for_project("A")
 
     local updated, update_err = store.update("A", note("missing", "x", 100))
     assert.is_nil(updated)
@@ -203,7 +203,7 @@ describe("diffnotes.store", function()
     assert.is_nil(resolved)
     assert.matches("note not found", resolve_err)
 
-    local candidate = store.for_scope("A")[1]
+    local candidate = store.for_project("A")[1]
     candidate.modified_at = 50
     local invalid_update, modified_err = store.update("A", candidate)
     assert.is_nil(invalid_update)
@@ -216,13 +216,13 @@ describe("diffnotes.store", function()
     local added, add_err = store.add("A", invalid_add)
     assert.is_nil(added)
     assert.matches("modified_at cannot precede created_at", add_err)
-    assert.are.same(before, store.for_scope("A"))
+    assert.are.same(before, store.for_project("A"))
   end)
 
   it("preserves visible state for every failed durable operation", function()
     store.add("A", note("a", "visible", 100))
     store.add("A", note("b", "other", 200))
-    local before = store.for_scope("A")
+    local before = store.for_project("A")
 
     storage.insert = function()
       return nil, "injected insert failure"
@@ -230,10 +230,10 @@ describe("diffnotes.store", function()
     local added, add_err = store.add("A", note("c", "not visible", 300))
     assert.is_nil(added)
     assert.matches("insert failure", add_err)
-    assert.are.same(before, store.for_scope("A"))
+    assert.are.same(before, store.for_project("A"))
     storage.insert = original_insert
 
-    local candidate = store.for_scope("A")[2]
+    local candidate = store.for_project("A")[2]
     candidate.text = "not persisted"
     candidate.modified_at = 300
     storage.update = function()
@@ -242,7 +242,7 @@ describe("diffnotes.store", function()
     local updated, update_err = store.update("A", candidate)
     assert.is_nil(updated)
     assert.matches("update failure", update_err)
-    assert.are.same(before, store.for_scope("A"))
+    assert.are.same(before, store.for_project("A"))
     storage.update = original_update
 
     storage.resolve = function()
@@ -251,7 +251,7 @@ describe("diffnotes.store", function()
     local resolved, resolve_err = store.resolve("A", "a", true, 300)
     assert.is_nil(resolved)
     assert.matches("resolve failure", resolve_err)
-    assert.are.same(before, store.for_scope("A"))
+    assert.are.same(before, store.for_project("A"))
     storage.resolve = original_resolve
 
     storage.delete = function()
@@ -260,16 +260,16 @@ describe("diffnotes.store", function()
     local deleted, delete_err = store.delete("A", "a")
     assert.is_nil(deleted)
     assert.matches("delete failure", delete_err)
-    assert.are.same(before, store.for_scope("A"))
+    assert.are.same(before, store.for_project("A"))
     storage.delete = original_delete
 
     storage.clear = function()
       return nil, "injected clear failure"
     end
-    local cleared, clear_err = store.clear_scope("A")
+    local cleared, clear_err = store.clear_project("A")
     assert.is_nil(cleared)
     assert.matches("clear failure", clear_err)
-    assert.are.same(before, store.for_scope("A"))
+    assert.are.same(before, store.for_project("A"))
     assert.is_true(storage.exists("A"))
     storage.clear = original_clear
 
@@ -279,11 +279,10 @@ describe("diffnotes.store", function()
     local loaded, load_err = store.load("A")
     assert.is_nil(loaded)
     assert.matches("load failure", load_err)
-    assert.are.same(before, store.for_scope("A"))
+    assert.are.same(before, store.for_project("A"))
   end)
 
-  -- obligation: entity-relationship.NoteScope.notes
-  it("keeps scopes isolated", function()
+  it("keeps projects isolated", function()
     store.add("A", note("1", "a", 100))
     store.add("B", note("2", "b", 100))
     assert.are.same(1, store.count("A"))
@@ -292,12 +291,54 @@ describe("diffnotes.store", function()
 
   it("clears cache only after successful database deletion", function()
     store.add("A", note("1", "x", 100))
-    assert.is_true(store.clear_scope("A"))
+    assert.is_true(store.clear_project("A"))
     assert.are.same(0, store.count("A"))
     assert.is_false(storage.exists("A"))
   end)
 
-  it("clear_scope on an empty scope returns true", function()
-    assert.is_true(store.clear_scope("A"))
+  it("round-trips origin and preserves it across update and resolve", function()
+    local with_origin = note("origin", "from main", 100)
+    with_origin.branch_name = "main"
+    with_origin.commit_oid = string.rep("c", 40)
+    with_origin.commit_sha = "ccc2222"
+    local added = assert(store.add("A", with_origin))
+    assert.are.same("main", added.branch_name)
+    assert.are.same(string.rep("c", 40), added.commit_oid)
+    assert.are.same("ccc2222", added.commit_sha)
+
+    local updated = assert(store.update("A", { id = "origin", text = "edited", modified_at = 200 }))
+    assert.are.same("main", updated.branch_name)
+    assert.are.same("ccc2222", updated.commit_sha)
+
+    local resolved = assert(store.resolve("A", "origin", true, 300))
+    assert.are.same("main", resolved.branch_name)
+    assert.are.same("ccc2222", resolved.commit_sha)
+
+    store.reset()
+    local persisted = store.load("A")[1]
+    assert.are.same("edited", persisted.text)
+    assert.are.same("main", persisted.branch_name)
+    assert.are.same(string.rep("c", 40), persisted.commit_oid)
+    assert.are.same("ccc2222", persisted.commit_sha)
+    assert.is_true(persisted.resolved)
+  end)
+
+  it("rejects non-string origin fields before persisting", function()
+    local bad = note("bad-origin", "x", 100)
+    bad.branch_name = 42
+    local added, err = store.add("A", bad)
+    assert.is_nil(added)
+    assert.matches("branch_name must be a string or nil", err)
+    assert.are.same(0, store.count("A"))
+
+    local bad_sha = note("bad-sha", "x", 100)
+    bad_sha.commit_sha = true
+    local added_sha, sha_err = store.add("A", bad_sha)
+    assert.is_nil(added_sha)
+    assert.matches("commit_sha must be a string or nil", sha_err)
+  end)
+
+  it("clear_project on an empty project returns true", function()
+    assert.is_true(store.clear_project("A"))
   end)
 end)
