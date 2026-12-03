@@ -51,6 +51,7 @@ describe("diffnotes.scope", function()
   end)
 
   describe("project_id", function()
+    -- obligation: entity-fields.Project
     it("is 12 stable lowercase hex chars", function()
       local id = scope.project_id("/some/root")
       assert.are.same(12, #id)
@@ -77,7 +78,7 @@ describe("diffnotes.scope", function()
   end)
 
   describe("resolve", function()
-    -- obligation: invariant.ProjectIdIsNonEmpty
+    -- obligation: invariant.Project.ProjectIdIsNonEmpty
     it("keys a branch by the canonical project id while retaining origin metadata", function()
       local dir = temp_dir()
       init_repo(dir, "feature/a")

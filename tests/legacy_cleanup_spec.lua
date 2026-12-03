@@ -27,22 +27,30 @@ end
 
 describe("diffnotes.storage legacy cleanup", function()
   local original_confirm
+  local original_data_dir
   local legacy_names
   local kept_sentinels -- name -> bytes, for unrelated/unknown survivors
   local review_dir
 
   before_each(function()
     original_confirm = vim.fn.confirm
+    original_data_dir = vim.env.DIFFNOTES_DATA_DIR
+    -- Every destructive fixture lives in a temporary data dir, never the
+    -- developer's real DIFFNOTES_DATA_DIR.
+    vim.env.DIFFNOTES_DATA_DIR = vim.fn.tempname()
     vim.fn.mkdir(storage.base_dir(), "p")
 
     -- Recognized legacy scoped files for this project (one of each kind plus
-    -- an earlier branch-only name, sidecars, and an orphan .db.wal).
+    -- an earlier branch-only name, sidecars, and an orphan .db.wal whose
+    -- .db sibling does not exist).
     legacy_names = {
       PID .. "-worktree-feature%2Fx-" .. hex40(1) .. ".db",
       PID .. "-worktree-feature%2Fx-" .. hex40(1) .. ".db.wal",
       PID .. "-detached-" .. hex40(2) .. ".db",
       PID .. "-detached-" .. hex40(2) .. ".db.wal",
       PID .. "-commit-" .. hex40(3) .. ".db",
+      -- An orphan WAL sidecar: the commit-kind .db for this oid is absent, so
+      -- the .db.wal below is deleted on its own.
       PID .. "-commit-" .. hex40(4) .. ".db.wal",
       PID .. "-range-" .. hex40(5) .. "-" .. hex40(6) .. ".db",
       PID .. "-range-" .. hex40(5) .. "-" .. hex40(6) .. ".db.wal",
@@ -89,6 +97,7 @@ describe("diffnotes.storage legacy cleanup", function()
     for name in pairs(kept_sentinels) do
       os.remove(legacy_path(name))
     end
+    vim.env.DIFFNOTES_DATA_DIR = original_data_dir
   end)
 
   it("declined cleanup leaves every legacy file and still creates the v3 DB", function()
@@ -108,6 +117,8 @@ describe("diffnotes.storage legacy cleanup", function()
     assert.are.same("3", rows[1].value)
   end)
 
+  -- obligation: rule-success.CleaningUpLegacyScopedStorage
+  -- obligation: rule-entity-creation.CleaningUpLegacyScopedStorage.1
   it("confirmed cleanup deletes recognized files and sidecars and imports nothing", function()
     vim.fn.confirm = function()
       return 2 -- Yes
@@ -131,6 +142,9 @@ describe("diffnotes.storage legacy cleanup", function()
     assert.are.same("REVIEW-NVIM-DATA", read_bytes(review_dir .. "/review/notes.db"))
   end)
 
+  -- obligation: rule-failure.CleaningUpLegacyScopedStorage.1
+  -- obligation: entity-fields.LegacyCleanupRecord
+  -- obligation: invariant.OneCleanupRecordPerProject
   it("prompts only once per process for a project", function()
     local prompts = 0
     vim.fn.confirm = function()
@@ -182,5 +196,100 @@ describe("diffnotes.storage legacy cleanup", function()
     assert.is_true(storage.ensure_schema(PID))
     assert.are.same(0, prompts)
     assert.are.same({}, storage.select_all(PID))
+  end)
+end)
+
+describe("diffnotes.storage legacy cleanup kind-pattern edge cases", function()
+  local original_confirm
+  local original_data_dir
+
+  before_each(function()
+    original_confirm = vim.fn.confirm
+    original_data_dir = vim.env.DIFFNOTES_DATA_DIR
+    vim.env.DIFFNOTES_DATA_DIR = vim.fn.tempname()
+    vim.fn.mkdir(storage.base_dir(), "p")
+    storage.clear(PID)
+  end)
+
+  after_each(function()
+    vim.fn.confirm = original_confirm
+    storage.clear(PID)
+    for _, name in ipairs(vim.fn.readdir(storage.base_dir())) do
+      os.remove(storage.base_dir() .. "/" .. name)
+    end
+    vim.env.DIFFNOTES_DATA_DIR = original_data_dir
+  end)
+
+  local function write_sentinel(name, bytes)
+    local file = assert(io.open(storage.base_dir() .. "/" .. name, "wb"))
+    file:write(bytes)
+    file:close()
+  end
+
+  local function exists(name)
+    return vim.uv.fs_stat(storage.base_dir() .. "/" .. name) ~= nil
+  end
+
+  it("deletes an orphan .db.wal sidecar whose .db sibling does not exist", function()
+    local orphan = PID .. "-commit-" .. hex40(14) .. ".db.wal"
+    write_sentinel(orphan, "ORPHAN-WAL")
+    vim.fn.confirm = function()
+      return 2
+    end
+
+    assert.is_true(storage.ensure_schema(PID))
+    assert.is_false(exists(orphan))
+    assert.are.same({}, storage.select_all(PID))
+  end)
+
+  it("preserves ambiguous kind-like names that are not recognized shapes", function()
+    -- A legacy branch literally named "detached-x" starts with a kind word
+    -- but has no valid 40-hex tail; it is never deleted.
+    local branch_like = PID .. "-detached-x.db"
+    -- Trailing junk after a valid oid, and a range name with a single oid,
+    -- are malformed kind shapes and must survive too.
+    local trailing = PID .. "-detached-" .. hex40(15) .. "-extra.db"
+    local short_range = PID .. "-range-" .. hex40(16) .. ".db"
+    local recognized = PID .. "-commit-" .. hex40(17) .. ".db"
+    write_sentinel(branch_like, "AMBIGUOUS-BRANCH")
+    write_sentinel(trailing, "TRAILING-JUNK")
+    write_sentinel(short_range, "SHORT-RANGE")
+    write_sentinel(recognized, "RECOGNIZED")
+    vim.fn.confirm = function()
+      return 2
+    end
+
+    assert.is_true(storage.ensure_schema(PID))
+    assert.is_false(exists(recognized), "recognized commit file is deleted")
+    assert.is_true(exists(branch_like), "ambiguous branch-only name survives")
+    assert.is_true(exists(trailing), "trailing-junk detached name survives")
+    assert.is_true(exists(short_range), "single-oid range name survives")
+  end)
+
+  it("deletes a branch-only legacy name that is exactly a kind word", function()
+    local bare_kind = PID .. "-worktree.db"
+    write_sentinel(bare_kind, "BARE-KIND")
+    vim.fn.confirm = function()
+      return 2
+    end
+
+    assert.is_true(storage.ensure_schema(PID))
+    assert.is_false(exists(bare_kind))
+  end)
+
+  it("does not prompt when only the project DB's own .db.wal naming pattern exists", function()
+    -- <pid>.db.wal is the live project database's sidecar naming, never a
+    -- legacy scoped filename; the matcher must not classify it. DuckDB
+    -- reclaims the stale WAL itself during v3 creation, so the observable
+    -- contract is that cleanup neither prompts for nor deletes it.
+    local prompts = 0
+    vim.fn.confirm = function()
+      prompts = prompts + 1
+      return 1
+    end
+    write_sentinel(PID .. ".db.wal", "PROJECT-WAL-SENTINEL")
+
+    assert.is_true(storage.ensure_schema(PID))
+    assert.are.same(0, prompts)
   end)
 end)

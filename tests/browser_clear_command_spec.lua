@@ -142,4 +142,30 @@ describe("diffnotes clear command browser integration", function()
     assert.are.same("visible", browser.snapshot(scope).state.ordered_notes[1].id)
     assert.are.same({}, notifications)
   end)
+
+  -- obligation: rule-success.ClearingConfirmedProject
+  it("clears every branch-origin note of the project from the visible projection", function()
+    local from_main = h.note(scope, "from-main", 100)
+    from_main.branch_name = "main"
+    from_main.commit_sha = "aaa1111"
+    local from_feature = h.note(scope, "from-feature", 200)
+    from_feature.branch_name = "feature"
+    from_feature.commit_sha = "bbb2222"
+    assert(store.add(scope.key, from_main))
+    assert(store.add(scope.key, from_feature))
+    assert.are.same(3, store.count(scope.key))
+
+    opened = open_browser()
+    assert.are.same(3, #browser.snapshot(scope).state.ordered_notes)
+
+    vim.cmd("DiffNotes clear")
+
+    -- One project-wide reset removes notes from both origins, durably and
+    -- visibly, without regard to which branch is being viewed.
+    assert.are.same(0, store.count(scope.key))
+    assert.is_false(storage.exists(scope.key))
+    assert.are.same({}, browser.snapshot(scope).state.ordered_notes)
+    assert.are.same("No notes", vim.api.nvim_buf_get_lines(opened.list_buf, 1, 2, false)[1])
+    assert.are.same({}, notifications)
+  end)
 end)

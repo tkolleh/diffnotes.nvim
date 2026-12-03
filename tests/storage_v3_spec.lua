@@ -67,6 +67,9 @@ describe("diffnotes.storage schema v3", function()
   end)
 
   -- obligation: surface-provides.NoteStore
+  -- obligation: entity-optional.Note.origin_branch
+  -- obligation: entity-optional.Note.origin_commit_oid
+  -- obligation: entity-optional.Note.origin_commit_sha
   it("creates fresh v3 storage and roundtrips every column including origin", function()
     local with_origin = note("with-origin", 12345)
     with_origin.modified_at = 12350
@@ -150,8 +153,8 @@ describe("diffnotes.storage schema v3", function()
     assert.is_true(notes[1].resolved)
   end)
 
-  -- obligation: invariant.AnchorShapeMatchesKind
-  -- obligation: invariant.AnchorLinesArePositiveAndOrdered
+  -- obligation: invariant.NoteAnchor.AnchorShapeMatchesKind
+  -- obligation: invariant.NoteAnchor.AnchorLinesArePositiveAndOrdered
   it("rejects inserts violating the target-shape CHECK constraints", function()
     assert.is_true(storage.ensure_schema(PID))
     local function violating(sql)
@@ -167,7 +170,7 @@ describe("diffnotes.storage schema v3", function()
     assert.are.same({}, storage.select_all(PID))
   end)
 
-  -- obligation: invariant.ModificationDoesNotPrecedeCreation
+  -- obligation: invariant.Note.ModificationDoesNotPrecedeCreation
   it("rejects inserts whose modification precedes creation", function()
     assert.is_true(storage.ensure_schema(PID))
     local ok, err = duckdb.exec(storage.path_for(PID),
@@ -254,6 +257,37 @@ describe("diffnotes.storage schema v3", function()
     assert.matches("injected removal failure", err)
     assert.is_true(storage.exists(PID))
     assert.are.same(1, #storage.select_all(PID))
+  end)
+
+  -- obligation: rule-success.ClearingConfirmedProject
+  it("project-wide clear removes notes from every branch origin and leaves another project byte-for-byte", function()
+    local other = "abababababab"
+    storage.clear(other)
+    local from_main = note("main-note", 100)
+    from_main.branch_name = "main"
+    from_main.commit_oid = string.rep("a", 40)
+    from_main.commit_sha = "aaa1111"
+    local from_feature = note("feature-note", 200)
+    from_feature.branch_name = "feature"
+    from_feature.commit_oid = string.rep("b", 40)
+    from_feature.commit_sha = "bbb2222"
+    assert.is_true(storage.insert(PID, from_main))
+    assert.is_true(storage.insert(PID, from_feature))
+    assert.is_true(storage.insert(other, note("other-note", 100)))
+
+    local other_before = read_bytes(storage.path_for(other))
+
+    assert.is_true(storage.clear(PID))
+    assert.is_false(storage.exists(PID))
+    assert.is_nil(vim.uv.fs_stat(storage.path_for(PID) .. ".wal"))
+    assert.are.same({}, storage.select_all(PID))
+
+    -- The other project is untouched, byte for byte.
+    assert.are.same(other_before, read_bytes(storage.path_for(other)))
+    local other_notes = assert(storage.select_all(other))
+    assert.are.same(1, #other_notes)
+    assert.are.same("other-note", other_notes[1].id)
+    storage.clear(other)
   end)
 
   it("invalidates the schema memo on clear so the next use recreates v3", function()

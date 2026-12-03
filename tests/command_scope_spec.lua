@@ -55,6 +55,7 @@ describe("diffnotes scoped review opening", function()
     session.reset()
   end)
 
+  -- obligation: surface-exposure.DiffNotesCommands
   it("stages the complete worktree scope before the engine opens", function()
     local staged
     diff.open_worktree = function()

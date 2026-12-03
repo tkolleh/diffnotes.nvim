@@ -78,7 +78,7 @@ describe("diffnotes compose drafts", function()
 
   -- obligation: rule-success.StartingNoteEdit
   -- obligation: rule-entity-creation.StartingNoteEdit.1
-  -- obligation: invariant.ComposeDraft.EditDraftRetainsNoteScopeAndAnchor
+  -- obligation: invariant.ComposeDraft.EditDraftRetainsNoteProjectAndAnchor
   it("loads the full body for edit while retaining note identity, scope, and target", function()
     local state, note, scope = open_with_note()
     note.text = "first line\nsecond line"

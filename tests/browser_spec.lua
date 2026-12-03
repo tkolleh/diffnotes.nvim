@@ -16,7 +16,8 @@ describe("diffnotes.browser presentation", function()
   end)
 
   -- obligation: contract-signature.NoteListPresentation.row_text
-  -- obligation: invariant.TargetAndOriginRowFormat
+  -- The contract's embedded @invariant TargetAndOriginRowFormat is verified
+  -- through the row_text signature tests below.
   it("formats file, line, and range rows with the note's own origin sha and dotted truncation", function()
     local scope = h.scope()
     local line = h.note(scope, "line", 100)
@@ -29,7 +30,7 @@ describe("diffnotes.browser presentation", function()
     assert.are.same("- (3fe8d1w): note file", browser.row_text(file, 80))
   end)
 
-  -- obligation: invariant.TargetAndOriginRowFormat
+  -- obligation: contract-signature.NoteListPresentation.row_text
   it("renders the documented ? fallback when a note has no origin sha", function()
     local scope = h.scope()
     local note = h.note(scope, "line", 100)
@@ -46,7 +47,7 @@ describe("diffnotes.browser presentation", function()
     assert.are.same("- (?): note file", browser.row_text(file, 80))
   end)
 
-  -- obligation: invariant.TargetAndOriginRowFormat
+  -- obligation: contract-signature.NoteListPresentation.row_text
   it("renders each note's own origin sha even when it differs from the viewer's review", function()
     local scope = h.scope()
     local note = h.note(scope, "line", 100)

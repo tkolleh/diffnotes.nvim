@@ -65,7 +65,8 @@ describe("diffnotes quick-add refreshes an open browser", function()
     }))
   end
 
-  -- obligation: rule-success.QuickAddingNote + RefreshingOpenBrowsers
+  -- obligation: rule-success.QuickAddingNote
+  -- obligation: rule-success.RefreshingOpenBrowsers
   it("quick-add through notes.add immediately re-projects the open browser without reload", function()
     focus_left(2)
     local review_win = vim.api.nvim_get_current_win()
