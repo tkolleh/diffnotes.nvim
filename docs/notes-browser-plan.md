@@ -46,8 +46,10 @@ split-with-`enter=false` detail panes, idle-debounced follow,
    A note from any origin appears in every project view.
 4. **Informational origin metadata.** Notes optionally carry
    `branch_name`, `commit_oid`, and `commit_sha` — captured once at creation
-   from the current review origin when available. Edit and resolve preserve
-   origin. Origin never filters reads or determines visibility.
+   from the composing context: the review origin when created in a review, or
+   the project's current worktree origin for home-browser adds (re-resolved
+   at save time). Edit and resolve preserve origin. Origin never filters
+   reads or determines visibility.
 5. **Schema v3.** Fresh project databases are created directly as v3 (see §3.1).
    No in-place upgrade of legacy scoped files exists: they are deleted by the
    one-time cleanup (§3.4), never imported.
@@ -153,9 +155,11 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value;
   not memoized as healthy and must never trigger a reset.
 - Keep the target row mapping: file=`path`; line=`side,start_line`; range=
   `side,start_line,end_line` (domain forms `line` and `first`/`last`).
-- Persist and round-trip origin metadata. New notes capture the current review
-  origin when available; edit/resolve preserve it. Rendering uses each note's
-  own `commit_sha`; SQL NULL decodes to absence (nil), never a sentinel.
+- Persist and round-trip origin metadata. New notes capture the composing
+  context's origin (the review's, or the project's current worktree origin
+  for home adds) when resolvable; edit/resolve preserve it. Rendering uses
+  each note's own `commit_sha`; SQL NULL decodes to absence (nil), never a
+  sentinel.
 - Assign `created_at`/`modified_at` before the corresponding durable write so
   the cached and persisted values cannot diverge.
 - Add `store.update` / `store.delete` / `store.resolve` keyed by project. After
@@ -225,7 +229,10 @@ first time a project's v3 database is initialized, if recognized legacy scoped
 files for the same canonical project exist, DiffNotes asks the author once to
 authorize deletion. Authorization deletes only recognized files; the one-time
 record prevents re-prompting. A failure is reported honestly and is never
-described as a successful migration.
+described as a successful migration. The record is **per process** (an
+intentional gap): a fresh process re-prompts only if legacy files were left
+behind by a decline or a partial failure, and is observably identical to a
+persisted record once cleanup succeeds.
 
 Recognition rules (exact):
 
@@ -357,6 +364,11 @@ Each stage is reviewable and keeps CI green. Docs-first stage 1 is this commit.
   `origin_commit_sha` renders `?` in the row's sha position; the sha is never
   borrowed from the viewer's current review and never re-resolved during
   rendering.
+- **Home-browser composes capture the project's worktree origin.** A compose
+  save outside any review re-resolves the project's current worktree origin at
+  save time (never the runtime's possibly-stale scope); when it cannot be
+  resolved the origin stays absent. Docked composes capture the dock's own
+  review origin.
 - **Worktree identity: canonical common Git dir.** Project identity derives
   from `git -C root rev-parse --git-common-dir` (resolved absolute +
   realpath, then the working-tree root Git reports from there), so worktrees

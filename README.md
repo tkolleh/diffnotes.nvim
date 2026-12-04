@@ -56,8 +56,9 @@ Compose starts in Insert mode; `:w` saves through `BufWriteCmd`, and normal-mode
 `<Esc>` cancels without writing. Empty saves leave the draft open.
 
 Each row shows the note's line/range and its **origin short sha** — the
-branch/commit the note was captured in, stored on the note itself. A note
-created without a review origin renders `?` in the sha position.
+branch/commit the note was captured in, stored on the note itself. Notes added
+from the home browser capture the project's current worktree origin; a note
+created without a resolvable origin renders `?` in the sha position.
 
 Docking and cursor-follow are enabled by default. Follow waits 150 ms, runs only
 in the actual focused dock list, and never reads DuckDB on cursor movement:

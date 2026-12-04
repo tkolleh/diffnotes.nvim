@@ -173,7 +173,7 @@ describe("diffnotes project-shared browser runtime", function()
     assert.are.same(main.commit_sha, persisted.commit_sha)
   end)
 
-  it("leaves origin absent when a home-browser compose saves outside a review", function()
+  it("leaves origin absent for a home compose when no resolvable worktree origin exists", function()
     local main = main_scope()
     local origin_seen
     local opened = assert(browser.open(main, nil, {

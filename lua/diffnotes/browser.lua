@@ -17,6 +17,7 @@ local marks = require("diffnotes.marks")
 local model = require("diffnotes.model")
 local note_actions = require("diffnotes.notes")
 local ordering = require("diffnotes.ordering")
+local scope_mod = require("diffnotes.scope")
 local session = require("diffnotes.session")
 local store = require("diffnotes.store")
 
@@ -1256,11 +1257,29 @@ local mutation_events = {
 --- whichever review last opened or reopened the runtime; a second review of the
 --- same project docks into the same runtime without replacing that value, so
 --- borrowing it would stamp the wrong branch on cross-review compose adds.
+--- The origin for a home-browser compose: the project's CURRENT worktree
+--- origin, re-resolved at save time so a branch switch or new commit since the
+--- browser opened cannot stamp stale metadata. An unresolvable project root
+--- leaves the origin absent (all-nil) rather than borrowing the runtime scope.
+local function home_origin(runtime)
+  local project_root = runtime.state.scope and runtime.state.scope.project_root or nil
+  if not project_root or project_root == "" then
+    return scope_origin(nil)
+  end
+  local called, scope = pcall(scope_mod.resolve, project_root)
+  if not called or not scope then
+    return scope_origin(nil)
+  end
+  return scope_origin(scope)
+end
+
 local function compose_origin(runtime)
   local pane = active_pane(runtime)
-  local attachment = pane and not pane.home and pane.review_tab ~= nil
-      and session.get(pane.review_tab) or nil
-  return scope_origin(attachment and attachment.scope or nil)
+  if pane and not pane.home and pane.review_tab ~= nil then
+    local attachment = session.get(pane.review_tab)
+    return scope_origin(attachment and attachment.scope or nil)
+  end
+  return home_origin(runtime)
 end
 
 local function prepare_mutation(runtime, event)

@@ -73,10 +73,12 @@ side and positive one-based bounds. Reversed range bounds are normalized once
 (`first` <= `last`); there is no "no line" sentinel value.
 
 A note may also carry informational origin metadata — `branch_name`,
-`commit_oid`, and `commit_sha` — captured once from the review it was created
-in. Origin is display and provenance information only: it never determines
-which notes a read returns or whether a note is visible. Notes created outside
-a review have no origin.
+`commit_oid`, and `commit_sha` — captured once from the composing context:
+the review the note was created in, or the project's current worktree origin
+for notes added from the home browser. Origin is display and provenance
+information only: it never determines which notes a read returns or whether a
+note is visible. When neither context yields a resolvable origin, the note has
+no origin and its row renders `?` in the sha position.
 
 ==============================================================================
 5. Export format                                                *diffnotes-export*

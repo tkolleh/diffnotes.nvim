@@ -16,6 +16,9 @@ local scope = require("diffnotes.scope")
 local storage = require("diffnotes.storage")
 local store = require("diffnotes.store")
 local model = require("diffnotes.model")
+local browser = require("diffnotes.browser")
+local config = require("diffnotes.config")
+local session = require("diffnotes.session")
 
 local function temp_dir()
   local dir = vim.fn.tempname()
@@ -51,6 +54,9 @@ describe("diffnotes project identity over real git", function()
 
   before_each(function()
     store.reset()
+    browser.reset()
+    session.reset()
+    config.merge({})
     original_data_dir = vim.env.DIFFNOTES_DATA_DIR
     vim.env.DIFFNOTES_DATA_DIR = temp_dir()
     vim.fn.mkdir(vim.env.DIFFNOTES_DATA_DIR, "p")
@@ -58,6 +64,8 @@ describe("diffnotes project identity over real git", function()
 
   after_each(function()
     store.reset()
+    browser.reset()
+    session.reset()
     vim.env.DIFFNOTES_DATA_DIR = original_data_dir
   end)
 
@@ -190,5 +198,57 @@ describe("diffnotes project identity over real git", function()
     assert.are.same(main_scope.project_root, wt_scope.project_root)
     assert.are.same("wt-branch", wt_scope.branch_name)
     assert.are.same(storage.path_for(main_scope.key), storage.path_for(wt_scope.key))
+  end)
+
+  it("captures the project's current worktree origin for home-browser composes", function()
+    local dir = temp_dir()
+    init_repo(dir, "main")
+    local current = assert(scope.resolve(dir))
+
+    local opened = assert(browser.open(current, nil, {
+      load = function(_, callback)
+        callback(store.for_project(current.key), nil)
+      end,
+    }))
+
+    -- Home compose: no review attachment anywhere; anchor a line target.
+    assert(browser.dispatch(current, {
+      kind = "compose_at_cursor",
+      target = model.target_line("a.lua", "left", 4),
+    }))
+    vim.api.nvim_set_current_win(opened.compose_win)
+    vim.api.nvim_buf_set_lines(opened.compose_buf, 0, -1, false, { "home add" })
+    vim.cmd("write")
+    vim.wait(20)
+
+    local first = store.for_project(current.key)[1]
+    assert.is_not_nil(first)
+    assert.are.same("main", first.branch_name)
+    assert.are.same(current.commit_oid, first.commit_oid)
+    assert.are.same(current.commit_sha, first.commit_sha)
+
+    -- A new commit and branch re-resolve at save time: the next home compose
+    -- stamps the NEW worktree origin, never the stale runtime scope.
+    git(dir, "-c", "commit.gpgsign=false", "-c", "user.email=t@t", "-c", "user.name=t",
+      "commit", "-q", "--allow-empty", "-m", "second")
+    git(dir, "checkout", "-q", "-b", "feature")
+    local moved = assert(scope.resolve(dir))
+
+    assert(browser.dispatch(current, {
+      kind = "compose_at_cursor",
+      target = model.target_line("a.lua", "left", 5),
+    }))
+    vim.api.nvim_set_current_win(opened.compose_win)
+    vim.api.nvim_buf_set_lines(opened.compose_buf, 0, -1, false, { "home add 2" })
+    vim.cmd("write")
+    vim.wait(20)
+
+    local by_text = {}
+    for _, note in ipairs(store.for_project(current.key)) do
+      by_text[note.text] = note
+    end
+    assert.are.same("feature", by_text["home add 2"].branch_name)
+    assert.are.same(moved.commit_sha, by_text["home add 2"].commit_sha)
+    assert.are_not.same(current.commit_sha, by_text["home add 2"].commit_sha)
   end)
 end)
