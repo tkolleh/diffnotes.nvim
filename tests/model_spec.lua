@@ -164,4 +164,30 @@ describe("diffnotes.model", function()
       assert.are.same({ n1, n2 }, got)
     end)
   end)
+
+  -- obligation: enum-comparable.Side
+  -- obligation: invariant.NoteAnchor.AnchorShapeMatchesKind
+  -- obligation: invariant.NoteAnchor.AnchorLinesArePositiveAndOrdered
+  -- obligation: entity-fields.NoteAnchor
+  -- obligation: entity-optional.NoteAnchor.side
+  -- obligation: entity-optional.NoteAnchor.line_start
+  -- obligation: entity-optional.NoteAnchor.line_end
+  it("keeps every anchor's tagged fields, optional values, and bounds canonical", function()
+    local file = model.target_file("a.lua")
+    local line = model.target_line("a.lua", "left", 4)
+    local range = model.target_range("a.lua", "right", 9, 3)
+
+    assert.are.same({ kind = "file", path = "a.lua" }, file)
+    assert.are.same({ kind = "line", path = "a.lua", side = "left", line = 4 }, line)
+    assert.are.same({ kind = "range", path = "a.lua", side = "right", first = 3, last = 9 }, range)
+    assert.are.same("left", line.side)
+    assert.are.same("right", range.side)
+    assert.is_nil(file.side)
+    assert.is_nil(file.line)
+    assert.is_nil(line.first)
+    assert.is_nil(line.last)
+    assert.is_true(range.first <= range.last)
+    assert.is_false(model.is_target({ kind = "file", path = "a.lua", side = "left" }))
+    assert.is_false(model.is_target({ kind = "line", path = "a.lua", side = "left", line = 0 }))
+  end)
 end)

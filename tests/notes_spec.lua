@@ -45,6 +45,7 @@ describe("diffnotes.notes", function()
     vim.api.nvim_win_set_cursor(0, { line or 1, 0 })
   end
 
+  -- obligation: rule-success.QuickAddingNote
   it("adds a left line note from the left pane (rename: old path)", function()
     focus(left_buf, 2)
     local note, err = notes.add(1, "hello", { author = "alice" })
@@ -83,6 +84,7 @@ describe("diffnotes.notes", function()
     assert.are.same(model.target_file("new/name.lua"), note.target)
   end)
 
+  -- obligation: rule-failure.QuickAddingNote.1
   it("rejects empty text", function()
     focus(left_buf, 1)
     local note, err = notes.add(1, "", { author = "alice" })
@@ -115,5 +117,52 @@ describe("diffnotes.notes", function()
     assert.matches("old/name.lua", md)
     assert.matches("left line 2", md)
     assert.matches("hello", md)
+  end)
+
+  it("stamps origin metadata from the attachment scope", function()
+    session.capture(1, snapshot, {
+      key = SCOPE,
+      label = "main",
+      branch_name = "main",
+      commit_oid = string.rep("d", 40),
+      commit_sha = "ddd3333",
+      short_sha = "ddd3333",
+      pinned = false,
+    })
+    focus(left_buf, 2)
+    local note, err = notes.add(1, "from review", { author = "alice" })
+    assert.is_nil(err)
+    assert.are.same("main", note.branch_name)
+    assert.are.same(string.rep("d", 40), note.commit_oid)
+    assert.are.same("ddd3333", note.commit_sha)
+
+    store.reset()
+    local persisted
+    for _, candidate in ipairs(store.load(SCOPE)) do
+      if candidate.id == note.id then
+        persisted = candidate
+      end
+    end
+    assert.is_not_nil(persisted)
+    assert.are.same("main", persisted.branch_name)
+    assert.are.same(string.rep("d", 40), persisted.commit_oid)
+    assert.are.same("ddd3333", persisted.commit_sha)
+  end)
+
+  it("keeps direct add_target without origin nil-origin", function()
+    local note, err = notes.add_target(SCOPE, "no origin", model.target_line("old/name.lua", "left", 1), { author = "alice" })
+    assert.is_nil(err)
+    assert.is_nil(note.branch_name)
+    assert.is_nil(note.commit_oid)
+    assert.is_nil(note.commit_sha)
+  end)
+
+  it("keeps notes added outside a review scope nil-origin", function()
+    focus(left_buf, 2)
+    local note, err = notes.add(1, "hello", { author = "alice" })
+    assert.is_nil(err)
+    assert.is_nil(note.branch_name)
+    assert.is_nil(note.commit_oid)
+    assert.is_nil(note.commit_sha)
   end)
 end)

@@ -12,6 +12,23 @@ M.defaults = {
     file = "<leader>df", -- add a file note
   },
   highlight = "DiffNotesMark",
+  browser = {
+    -- Dock reviews and follow only the actual focused dock list by default.
+    dock = true,
+    follow = true,
+    follow_debounce_ms = 150,
+    keys = {
+      close = "q",
+      reload = "R",
+      help = "g?",
+      add = "i",
+      edit = "e",
+      delete = "d",
+      jump = "<CR>",
+      resolve = "<Space>",
+      detail = "p",
+    },
+  },
 }
 
 local current = vim.deepcopy(M.defaults)

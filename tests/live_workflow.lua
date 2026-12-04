@@ -121,6 +121,22 @@ ok(md:find("b.txt", 1, true) ~= nil, "export includes the old path")
 ok(md:find("left line 2", 1, true) ~= nil, "export includes side and line")
 ok(md:find("milestone note", 1, true) ~= nil, "export includes the note text")
 
+-- 8. Closing and reopening the same HEAD preserves the canonical scope and notes.
+local closed = diff.close()
+ok(closed == true, "review closes without deleting notes")
+ok(session.get_scope(scope) ~= nil, "scope registry survives review close")
+ok(store.count(scope) == 3, "note cache survives review close")
+
+local _, reopen_err = diff.open_worktree()
+ok(reopen_err == nil, "same-HEAD review reopens: " .. tostring(reopen_err))
+local reopened_tab = vim.api.nvim_get_current_tabpage()
+local reopened_att = session.get(reopened_tab)
+ok(reopened_att ~= nil, "diffnotes reattaches after review close")
+ok(reopened_att and reopened_att.storage_scope == scope, "reopen resolves the identical canonical scope")
+local reopened_notes, reopened_list_err = notes.list(reopened_tab)
+ok(reopened_list_err == nil and #reopened_notes == 3, "all notes are listed after close/reopen")
+ok(reopened_notes and reopened_notes[1].scope == scope, "reloaded notes carry their canonical scope")
+
 if failed > 0 then
   error("live workflow failed: " .. failed .. " check(s)")
 end

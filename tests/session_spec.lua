@@ -53,10 +53,65 @@ describe("diffnotes.session", function()
     assert.is_nil(session.get(1))
   end)
 
-  it("attached_tabs lists attached tabpages", function()
-    session.capture(1, { id = "a", git_root = "/r" })
+  it("attached_tabs lists attached tabpages deterministically", function()
     session.capture(3, { id = "b", git_root = "/r" })
+    session.capture(1, { id = "a", git_root = "/r" })
     assert.are.same({ 1, 3 }, session.attached_tabs())
+  end)
+
+  it("captures complete scopes and returns independent value copies", function()
+    local scope = {
+      identity = "canonical",
+      key = "canonical",
+      label = "main",
+      project_root = "/repo",
+      branch_name = "main",
+      commit_sha = "abc1234",
+      short_sha = "abc1234",
+      commit_oid = string.rep("a", 40),
+      pinned = false,
+    }
+    local att = session.capture(1, { id = "s", git_root = "/repo" }, scope)
+    scope.branch_name = "caller mutation"
+    att.scope.branch_name = "attachment mutation"
+
+    local current = session.get(1)
+    assert.are.same("main", current.scope.branch_name)
+    assert.are.same("canonical", current.scope.identity)
+    assert.are.same("canonical", current.storage_scope)
+
+    local preserved = session.get_scope("canonical")
+    preserved.branch_name = "getter mutation"
+    assert.are.same("main", session.get_scope("canonical").branch_name)
+  end)
+
+  it("preserves scopes across detach without exposing mutable registry values", function()
+    local scope = { identity = "scope", key = "scope", label = "main", branch_name = "main" }
+    session.capture(1, { id = "s", git_root = "/repo" }, scope)
+    session.detach(1)
+
+    assert.is_nil(session.get(1))
+    assert.are.same("main", session.get_scope("scope").branch_name)
+  end)
+
+  it("does not reuse a generation after detach and reopen", function()
+    local first = session.capture(1, { id = "old", git_root = "/r" })
+    session.detach(1)
+    assert.is_false(session.is_current(1, first.generation))
+
+    local reopened = session.capture(1, { id = "new", git_root = "/r" })
+    assert.are.same(first.generation + 1, reopened.generation)
+    assert.is_false(session.is_current(1, first.generation))
+    assert.is_true(session.is_current(1, reopened.generation))
+  end)
+
+  it("stages and consumes pending scopes as value copies", function()
+    local scope = { identity = "scope", key = "scope", branch_name = "main" }
+    session.set_pending_scope(scope)
+    scope.branch_name = "changed"
+    local pending = session.take_pending_scope()
+    assert.are.same("main", pending.branch_name)
+    assert.is_nil(session.take_pending_scope())
   end)
 
   it("reset clears everything", function()

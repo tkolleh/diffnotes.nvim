@@ -8,7 +8,7 @@ local model = require("diffnotes.model")
 local scope_mod = require("diffnotes.scope")
 
 describe("diffnotes.hooks", function()
-  local left_buf, right_buf, snapshot
+  local left_buf, right_buf, snapshot, test_scope
 
   before_each(function()
     session.reset()
@@ -34,8 +34,19 @@ describe("diffnotes.hooks", function()
     package.loaded["diffbandit"] = { get_session = function() return snapshot end }
 
     -- Stub scope resolution (no git shell in tests).
+    test_scope = {
+      identity = "test-scope",
+      key = "test-scope",
+      label = "main",
+      project_root = "/repo",
+      branch_name = "main",
+      commit_sha = "abc1234",
+      short_sha = "abc1234",
+      commit_oid = string.rep("a", 40),
+      pinned = false,
+    }
     scope_mod.resolve = function()
-      return { key = "test-scope", label = "main" }
+      return vim.deepcopy(test_scope)
     end
   end)
 
@@ -58,8 +69,9 @@ describe("diffnotes.hooks", function()
     assert.are.same("test-scope", att.storage_scope)
     assert.are.same("main", att.scope_label)
     assert.is_not_nil(left_map().lhs)
-    -- the persisted note rendered
+    -- the persisted note rendered with its canonical scope attached
     assert.are.same(1, #vim.api.nvim_buf_get_extmarks(left_buf, marks.namespace(), 0, -1, {}))
+    assert.are.same("test-scope", store.for_project("test-scope")[1].scope)
   end)
 
   it("ignores non-diff sessions", function()
@@ -67,10 +79,30 @@ describe("diffnotes.hooks", function()
     assert.is_nil(session.get(2))
   end)
 
+  it("reports a missing git root without manufacturing an attachment", function()
+    local messages = {}
+    local original_notify = vim.notify
+    vim.notify = function(message)
+      messages[#messages + 1] = message
+    end
+    hooks.on_session_open({ id = "s", tabpage = 2, kind = "diff", left_buf = left_buf, right_buf = right_buf })
+    vim.notify = original_notify
+
+    assert.is_nil(session.get(2))
+    assert.are.same({ "diffnotes: not a git repository" }, messages)
+  end)
+
   it("on_file_changed re-renders marks for the new file", function()
     hooks.on_session_open(snapshot)
     store.add("test-scope", model.note("1", "a", "x", model.target_line("a.txt", "left", 1)))
     hooks.on_file_changed({ tabpage = 1 })
+    assert.are.same(1, #vim.api.nvim_buf_get_extmarks(left_buf, marks.namespace(), 0, -1, {}))
+  end)
+
+  it("on_queue_changed re-renders marks when the queue rebuilds", function()
+    hooks.on_session_open(snapshot)
+    store.add("test-scope", model.note("1", "a", "x", model.target_line("a.txt", "left", 1)))
+    hooks.on_queue_changed({ tabpage = 1 })
     assert.are.same(1, #vim.api.nvim_buf_get_extmarks(left_buf, marks.namespace(), 0, -1, {}))
   end)
 
@@ -84,5 +116,25 @@ describe("diffnotes.hooks", function()
     assert.is_nil(session.get(1))
     assert.are.same(0, #vim.api.nvim_buf_get_extmarks(left_buf, marks.namespace(), 0, -1, {}))
     assert.is_nil(left_map().lhs)
+  end)
+
+  it("reopening after review close preserves scope, notes, and monotonic generations", function()
+    hooks.on_session_open(snapshot)
+    local first = session.get(1)
+    local added = store.add("test-scope", model.note("1", "a", "x", model.target_line("a.txt", "left", 1)))
+    assert.are.same("test-scope", added.scope)
+
+    hooks.on_session_close({ tabpage = 1 })
+    assert.are.same(1, store.count("test-scope"))
+    assert.is_true(storage.exists("test-scope"))
+    assert.are.same("main", session.get_scope("test-scope").branch_name)
+
+    hooks.on_session_open(snapshot)
+    local reopened = session.get(1)
+    assert.are.same(first.generation + 1, reopened.generation)
+    assert.are.same("test-scope", reopened.storage_scope)
+    assert.are.same("x", store.for_project("test-scope")[1].text)
+    assert.are.same("test-scope", store.for_project("test-scope")[1].scope)
+    assert.are.same(1, #vim.api.nvim_buf_get_extmarks(left_buf, marks.namespace(), 0, -1, {}))
   end)
 end)
