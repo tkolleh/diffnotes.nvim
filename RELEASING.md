@@ -1,6 +1,6 @@
 # Releasing
 
-diffnotes.nvim is versioned from `main`. Releases are cut by hand; no
+hunknotes.nvim is versioned from `main`. Releases are cut by hand; no
 release automation is configured yet (that decision is deliberate — see below).
 
 ## The v0.1.0 gate
@@ -11,7 +11,7 @@ Before tagging `v0.1.0`, all of the following must hold on a reviewed commit:
 2. `just live`, `just revisions`, and `just restart` are green against the real
    DiffBandit engine at the pinned SHA recorded in `.github/workflows/ci.yml`.
 3. A clean installation outside the maintainer's directory can run the
-   documented workflow and locate its data (see `:help diffnotes-install`).
+   documented workflow and locate its data (see `:help hunknotes-install`).
 
 ## Cutting a release
 

@@ -1,4 +1,4 @@
-# diffnotes Notes Browser — Implementation Plan (project-shared revision)
+# hunknotes Notes Browser — Implementation Plan (project-shared revision)
 
 Status: project-shared migration requirements confirmed; docs-first stage complete · 2026-12-03
 Branch: `feat/align-diffbandit-events`
@@ -11,7 +11,7 @@ Data-shape map: `docs/project-shared-database-schema.xmind`
 
 ## 1. Goal
 
-DiffNotes keeps its notes browser — a read-only list pane plus a modifiable
+HunkNotes keeps its notes browser — a read-only list pane plus a modifiable
 compose/edit pane, usable standalone or docked under an open review — but
 **notes are keyed by Git project, not by review scope**: one database per
 project (`<project_id>.db`), so notes **survive across branches, commits,
@@ -31,7 +31,7 @@ split-with-`enter=false` detail panes, idle-debounced follow,
 ## 2. Confirmed requirements
 
 1. **Project-shared storage.** One DuckDB database per Git project:
-   `stdpath("data")/diffnotes/<project_id>.db`. `project_id` is a stable,
+   `stdpath("data")/hunknotes/<project_id>.db`. `project_id` is a stable,
    filename-safe 12-hex hash of the canonical project identity. Branch and
    commit identity never appear in a filename, cache key, or read predicate.
    The DB never lives in the plugin installation directory — plugin managers
@@ -66,7 +66,7 @@ split-with-`enter=false` detail panes, idle-debounced follow,
      current review and never re-resolved during rendering. When the note has
      no origin sha, the row renders the literal `?` in the sha position.
    - Truncation ports the engine's display-width-aware `ui.truncate_dotted`
-     behavior into diffnotes. Do not import engine-internal utility modules
+     behavior into hunknotes. Do not import engine-internal utility modules
      across the adapter seam.
 8. **Resolved state.** Notes gain a `resolved` flag; resolved notes render with
    strikethrough (extmark highlight group with `strikethrough = true`; Neovim ≥
@@ -95,18 +95,18 @@ split-with-`enter=false` detail panes, idle-debounced follow,
     - Debounced follow (150 ms) jumps the diff as the list cursor moves —
       **config-gated**, and only in a dock whose list window is current.
     - `CursorMoved` never queries DuckDB — it only arms the debounce.
-11. **Command surface.** Bare `:DiffNotes` opens the browser (list + browse +
+11. **Command surface.** Bare `:HunkNotes` opens the browser (list + browse +
     edit in one place) and the `list` subcommand is removed. `add`/`file` remain
-    for pane-anchored quick adds from the diff. `:DiffNotes diagnostics` is the
+    for pane-anchored quick adds from the diff. `:HunkNotes diagnostics` is the
     read-only health check.
-12. **Project-wide confirmed clear.** `:DiffNotes clear` deletes **all** notes
+12. **Project-wide confirmed clear.** `:HunkNotes clear` deletes **all** notes
     of the project across every branch and commit, after confirmation. Visible
     notes change only after the durable reset succeeds; failure preserves the
     database and the visible notes. Other projects remain byte-for-byte
     unchanged.
 13. **One-time legacy cleanup.** A narrowly specified, user-authorized, one-time
     v3 initialization cleanup for the current project deletes recognized legacy
-    scoped DiffNotes `.db`/`.db.wal` files without importing rows (§3.4).
+    scoped `.db`/`.db.wal` files without importing rows (§3.4).
 
 ## 3. Storage decisions
 
@@ -218,15 +218,15 @@ Measured: one duckdb op ≈ 29 ms (≈27 ms CLI startup; spawn 1.4 ms);
 4. **Pin DuckDB v2.0.1 in both CI jobs** (replace `releases/latest`) + one
    output-shape stability test covering row keys, text/newlines, integers,
    booleans, and NULL.
-5. **Stage 0 diagnostics:** `:DiffNotes diagnostics` runs `duckdb --version` and
+5. **Stage 0 diagnostics:** `:HunkNotes diagnostics` runs `duckdb --version` and
    a trivial in-memory `SELECT 1`, returns actionable errors, and never
-   resolves a project or touches a DiffNotes DB. This is decided, not optional.
+   resolves a project or touches a hunknotes DB. This is decided, not optional.
 
 ### 3.4 Destructive legacy cleanup (one-time, user-authorized)
 
 Trigger: **one-time v3 initialization cleanup for the current project.** The
 first time a project's v3 database is initialized, if recognized legacy scoped
-files for the same canonical project exist, DiffNotes asks the author once to
+files for the same canonical project exist, hunknotes asks the author once to
 authorize deletion. Authorization deletes only recognized files; the one-time
 record prevents re-prompting. A failure is reported honestly and is never
 described as a successful migration. The record is **per process** (an
@@ -264,7 +264,7 @@ Recognition rules (exact):
   corruptible by note text, untyped, and have no safe multi-statement framing.
   Negative win.
 - **"Spawn on any diffbandit command".** Unsatisfiable without engine
-  cooperation: `:DiffBanditGitLog` emits no event diffnotes can hook. Lazy spawn
+  cooperation: `:DiffBanditGitLog` emits no event hunknotes can hook. Lazy spawn
   on first DB use is equivalent in cost anyway.
 - **Row-based per-project clear.** Clearing by deleting rows instead of the
   file would still need sidecar handling and would not be more reliable than
@@ -279,29 +279,29 @@ Each stage is reviewable and keeps CI green. Docs-first stage 1 is this commit.
 |---|---|---|
 | 1 | Docs + Allium: gap ledger, spec rewrite to the project-shared model, plan/help/README/AGENTS/xmind updates | `allium check`/`analyse`/`model`/`plan` green; `xmind validate` 0 errors; `git diff --check` clean |
 | 2 | Quick-add refresh defect: after durable quick-add success, dispatch the open project browser projection through the existing `notes_changed` path (no second write) | Integrated test: open browser, quick-add through the real notes/command path, new row appears immediately without reload |
-| 3 | Project identity + schema v3 + destructive legacy cleanup + project-wide clear (`scope.lua` → project identity + origin metadata; `storage.lua` → v3/cleanup/project clear) | Unit + headless integration on temporary Git repos and temporary XDG/DIFFNOTES paths: same project across branches/commits → one DB; aliases → one identity; legacy `.db`/`.wal` deletion without import; unrelated-file preservation; failed clear preserves state |
+| 3 | Project identity + schema v3 + destructive legacy cleanup + project-wide clear (`scope.lua` → project identity + origin metadata; `storage.lua` → v3/cleanup/project clear) | Unit + headless integration on temporary Git repos and temporary XDG/HUNKNOTES paths: same project across branches/commits → one DB; aliases → one identity; legacy `.db`/`.wal` deletion without import; unrelated-file preservation; failed clear preserves state |
 | 4 | Project-shared cache/browser/origin runtime (`store.lua` project cache; `session.lua`/`browser.lua`/`commands.lua`/`hooks.lua` project runtimes; origin capture and row rendering) | Browser/restart tests: every origin's notes visible in recency order; origin round-trips; row sha from note origin with `?` fallback; quick-add/clear refresh all project views |
 | 5 | Tests: replace scope-isolation assertions with project-sharing/cross-project-isolation coverage; activate/re-derive obligation markers via `allium plan`/`diff` | Obligation reconciliation: every active obligation maps to a marker, no missing or stale IDs; `just test` green |
 | 6 | Final review: independent spec/code alignment (`weed`), headless matrix against local + CI-pinned engine, PR/CI verification | `just test`/`just live*` green headless; `weed` clean; PR #4 checks green; final local HEAD == remote HEAD |
 
 ## 5. Modules
 
-- **Modified** `lua/diffnotes/scope.lua` — project identity + origin metadata:
+- **Modified** `lua/hunknotes/scope.lua` — project identity + origin metadata:
   canonical root (realpath + common Git dir), stable `project_id`, and capture
   of the current review origin (`branch_name`, `commit_oid`, `commit_sha`).
   Keeps the collision-safe filename encoding for legacy recognition.
-- **Modified** `lua/diffnotes/storage.lua` — schema v3 creation, project DB
+- **Modified** `lua/hunknotes/storage.lua` — schema v3 creation, project DB
   path (`<project_id>.db`), origin column round-trip, recognized-sidecar clear,
   and the one-time legacy cleanup.
-- **Modified** `lua/diffnotes/store.lua` — one project cache
+- **Modified** `lua/hunknotes/store.lua` — one project cache
   (`for_project`/`clear_project`), durable-before-visible mutations.
-- **Modified** `lua/diffnotes/session.lua`, `lua/diffnotes/browser.lua`,
-  `lua/diffnotes/commands.lua`, `lua/diffnotes/hooks.lua` — project-keyed
+- **Modified** `lua/hunknotes/session.lua`, `lua/hunknotes/browser.lua`,
+  `lua/hunknotes/commands.lua`, `lua/hunknotes/hooks.lua` — project-keyed
   runtimes, project load/refresh routing, origin capture on save, per-note
   origin row rendering, project-wide clear dispatch, quick-add refresh.
 - **New** browser code stays as planned: `browser.lua` (port of
   `util/log_view.lua` patterns), `compose.lua` (modifiable pane), keyhelp,
-  truncation, debounce as diffnotes-local equivalents; `diffnotes.diff` remains
+  truncation, debounce as hunknotes-local equivalents; `hunknotes.diff` remains
   the only module that requires DiffBandit.
 - **Tests**: replacement unit specs for scope→project identity, storage v3,
   legacy cleanup, project clear; updates to `browser_spec.lua`,
@@ -377,7 +377,7 @@ Each stage is reviewable and keeps CI green. Docs-first stage 1 is this commit.
 - **Legacy cleanup trigger: one-time v3 initialization cleanup for the current
   project.** User-authorized, at most once per project, deleting only
   recognized legacy scoped files of the same canonical project (§3.4).
-- **Resolved toggle: `<Space>`.** Buffer-local to diffnotes' read-only list.
+- **Resolved toggle: `<Space>`.** Buffer-local to hunknotes' read-only list.
   Live keyhelp must reflect remaps or disabling rather than hard-coding this
   default.
 - **Resolved notes do not sink.** Recency (`modified_at ?? created_at`

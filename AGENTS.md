@@ -2,10 +2,10 @@
 
 ## Project overview
 
-diffnotes.nvim adds file, line, and range notes to a [DiffBandit] diff and
-persists them, then supports listing, jumping to, and exporting those notes as
-Markdown. DiffBandit owns files, buffers, editing, and navigation; diffnotes owns
-notes, presentation, persistence, and export.
+hunknotes.nvim adds file, line, and range notes on diffs in Neovim and
+persists them, then supports browsing, jumping to, resolving, and exporting
+those notes as Markdown. DiffBandit owns files, buffers, editing, and
+navigation; hunknotes owns notes, presentation, persistence, and export.
 
 ## Engine
 
@@ -20,7 +20,7 @@ checks so uncommitted engine changes are included). Guard with
 
 - Functional Lua inspired by mini.nvim: small public modules, pure value
   transformations, private state at the edges.
-- `require('diffnotes')` must not register mappings, start a timer, read a
+- `require('hunknotes')` must not register mappings, start a timer, read a
   database, or open a tab. Setup side effects live behind an explicit `setup()`.
 - Pure functions return new values; do not mutate parameters. Keep configuration
   and tab state private; getters return values, not live mutable tables.
@@ -30,18 +30,23 @@ checks so uncommitted engine changes are included). Guard with
 
 ## Data safety (no automatic clear)
 
-- Only `stdpath('data')/diffnotes/` is writable by this plugin.
+- Only `stdpath('data')/hunknotes/` is writable by this plugin.
 - Notes are stored in one `<project_id>.db` (schema v3) per Git project; the
   project identity is canonical (realpath; common Git dir so worktrees share,
   unrelated roots never merge).
 - Never discover, open, migrate, or reset the predecessor's (review.nvim)
   databases as a side effect.
-- No expiry by age. Only an explicit, confirmed `:DiffNotes clear` may delete a
-  DiffNotes database, and clear is **project-wide**: it deletes ALL notes of the
+- No expiry by age. Only an explicit, confirmed `:HunkNotes clear` may delete a
+  hunknotes database, and clear is **project-wide**: it deletes ALL notes of the
   project across every branch and commit. Failure preserves visible notes and
   reports the error.
+- Legacy data-directory migration: once per session, if the legacy
+  `stdpath('data')/diffnotes/` directory exists and the hunknotes one does not,
+  ask once whether to move it (default: No); confirmation renames the
+  directory. Never automatic; never touches other directories or review.nvim
+  data; failures are reported and never described as a successful migration.
 - Authorized exception: a one-time, user-authorized v3 initialization cleanup
-  for the current project may delete only recognized legacy scoped DiffNotes
+  for the current project may delete only recognized legacy scoped
   `.db`/`.db.wal` files of the same canonical project (worktree, detached,
   commit, range, merge-base, and earlier branch-only filenames). It never
   imports rows, never touches other projects' files or unknown files, and never
@@ -63,9 +68,9 @@ resolve, and never determines the DB filename, cache key, read predicate, or
 visibility. Every branch, commit, review tab, home browser, and dock in a
 project sees the same project note set.
 
-## Commands (planned)
+## Commands
 
-`:DiffNotes open` / `add` / `list` / `jump` / `export` / `close` / `clear`, plus
-`commit`, `range`, and `merge-base` after the working-tree milestone.
+`:HunkNotes open` / `add` / `file` / `diagnostics` / `export` / `close` /
+`clear`, plus `commit`, `range`, and `merge-base`.
 
 [DiffBandit]: https://github.com/tkolleh/diffbandit.nvim
