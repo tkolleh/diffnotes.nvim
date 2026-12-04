@@ -1,4 +1,4 @@
--- live_workflow.lua — live integration: real DiffBandit + diffnotes, headless.
+-- live_workflow.lua — live integration: real DiffBandit + hunknotes, headless.
 --
 --   DIFFBANDIT_DIR=/path/to/diffbandit.nvim nvim --headless -u NONE -i NONE \
 --     -l tests/live_workflow.lua
@@ -13,7 +13,7 @@ vim.opt.rtp:prepend(repo_root)
 vim.opt.rtp:prepend(diffbandit_dir)
 
 -- Isolate persistence from the real data dir.
-vim.env.DIFFNOTES_DATA_DIR = vim.fn.tempname()
+vim.env.HUNKNOTES_DATA_DIR = vim.fn.tempname()
 
 local failed = 0
 local function ok(cond, msg)
@@ -45,13 +45,13 @@ write("a.txt", { "a1", "A2 changed", "a3" })
 write("b.txt", { "b1", "B2 changed", "b3" })
 vim.fn.chdir(tmp)
 
--- 2. Setup diffnotes and open a worktree diff through the adapter.
-require("diffnotes").setup({})
-local diff = require("diffnotes.diff")
-local notes = require("diffnotes.notes")
-local session = require("diffnotes.session")
-local store = require("diffnotes.store")
-local marks = require("diffnotes.marks")
+-- 2. Setup hunknotes and open a worktree diff through the adapter.
+require("hunknotes").setup({})
+local diff = require("hunknotes.diff")
+local notes = require("hunknotes.notes")
+local session = require("hunknotes.session")
+local store = require("hunknotes.store")
+local marks = require("hunknotes.marks")
 
 local _, oerr = diff.open_worktree()
 ok(oerr == nil, "open_worktree succeeds: " .. tostring(oerr))
@@ -62,7 +62,7 @@ ok(snap ~= nil, "engine snapshot exists")
 ok(snap and snap.kind == "diff", "session kind is diff")
 ok(snap and vim.api.nvim_buf_is_valid(snap.left_buf), "left_buf is valid")
 ok(snap and vim.api.nvim_buf_is_valid(snap.right_buf), "right_buf is valid")
-ok(session.get(tab) ~= nil, "diffnotes attached")
+ok(session.get(tab) ~= nil, "hunknotes attached")
 local scope = session.get(tab).storage_scope
 local ns = marks.namespace()
 
@@ -131,7 +131,7 @@ local _, reopen_err = diff.open_worktree()
 ok(reopen_err == nil, "same-HEAD review reopens: " .. tostring(reopen_err))
 local reopened_tab = vim.api.nvim_get_current_tabpage()
 local reopened_att = session.get(reopened_tab)
-ok(reopened_att ~= nil, "diffnotes reattaches after review close")
+ok(reopened_att ~= nil, "hunknotes reattaches after review close")
 ok(reopened_att and reopened_att.storage_scope == scope, "reopen resolves the identical canonical scope")
 local reopened_notes, reopened_list_err = notes.list(reopened_tab)
 ok(reopened_list_err == nil and #reopened_notes == 3, "all notes are listed after close/reopen")

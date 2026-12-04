@@ -1,6 +1,6 @@
-local storage = require("diffnotes.storage")
-local model = require("diffnotes.model")
-local duckdb = require("diffnotes.duckdb")
+local storage = require("hunknotes.storage")
+local model = require("hunknotes.model")
+local duckdb = require("hunknotes.duckdb")
 
 local PID = "cccccccccccc"
 
@@ -49,7 +49,7 @@ local function create_v2(project_id)
   return path
 end
 
-describe("diffnotes.storage schema v3", function()
+describe("hunknotes.storage schema v3", function()
   local original_exec
   local original_query
 

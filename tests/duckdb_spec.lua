@@ -1,6 +1,6 @@
-local duckdb = require("diffnotes.duckdb")
+local duckdb = require("hunknotes.duckdb")
 
-describe("diffnotes.duckdb", function()
+describe("hunknotes.duckdb", function()
   local db_path
 
   before_each(function()
@@ -81,7 +81,7 @@ describe("diffnotes.duckdb", function()
     assert.is_nil(err)
     assert.is_not_nil(report)
     assert.matches("^v%d+%.%d+%.%d+", report.version)
-    assert.is_nil(vim.uv.fs_stat(vim.env.DIFFNOTES_DATA_DIR))
+    assert.is_nil(vim.uv.fs_stat(vim.env.HUNKNOTES_DATA_DIR))
   end)
 
   it("diagnostics reports an actionable executable error", function()

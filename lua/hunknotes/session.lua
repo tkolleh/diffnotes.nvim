@@ -1,4 +1,4 @@
---- diffnotes.session — session coordinator.
+--- hunknotes.session — session coordinator.
 ---
 --- Tracks attachments per tabpage and complete scopes per canonical project key.
 --- Detaching a review removes only its attachment; scope values and monotonic

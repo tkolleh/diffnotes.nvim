@@ -4,7 +4,7 @@
 -- one database path, and one note set; a clone is a distinct project with
 -- isolated notes. Path aliases (symlinks, and /var versus /private/var on
 -- macOS where the temp dir lives under /var) never create a second identity.
--- Every write/read uses a temporary DIFFNOTES_DATA_DIR; real git fixtures live
+-- Every write/read uses a temporary HUNKNOTES_DATA_DIR; real git fixtures live
 -- in temp directories only.
 --
 --   obligation: invariant.ProjectIdentityIsUnique
@@ -12,13 +12,13 @@
 --   obligation: invariant.Project.ProjectIdIsNonEmpty
 --   obligation: entity-relationship.Project.notes
 
-local scope = require("diffnotes.scope")
-local storage = require("diffnotes.storage")
-local store = require("diffnotes.store")
-local model = require("diffnotes.model")
-local browser = require("diffnotes.browser")
-local config = require("diffnotes.config")
-local session = require("diffnotes.session")
+local scope = require("hunknotes.scope")
+local storage = require("hunknotes.storage")
+local store = require("hunknotes.store")
+local model = require("hunknotes.model")
+local browser = require("hunknotes.browser")
+local config = require("hunknotes.config")
+local session = require("hunknotes.session")
 
 local function temp_dir()
   local dir = vim.fn.tempname()
@@ -49,7 +49,7 @@ local function init_repo(dir, branch)
   end
 end
 
-describe("diffnotes project identity over real git", function()
+describe("hunknotes project identity over real git", function()
   local original_data_dir
 
   before_each(function()
@@ -57,16 +57,16 @@ describe("diffnotes project identity over real git", function()
     browser.reset()
     session.reset()
     config.merge({})
-    original_data_dir = vim.env.DIFFNOTES_DATA_DIR
-    vim.env.DIFFNOTES_DATA_DIR = temp_dir()
-    vim.fn.mkdir(vim.env.DIFFNOTES_DATA_DIR, "p")
+    original_data_dir = vim.env.HUNKNOTES_DATA_DIR
+    vim.env.HUNKNOTES_DATA_DIR = temp_dir()
+    vim.fn.mkdir(vim.env.HUNKNOTES_DATA_DIR, "p")
   end)
 
   after_each(function()
     store.reset()
     browser.reset()
     session.reset()
-    vim.env.DIFFNOTES_DATA_DIR = original_data_dir
+    vim.env.HUNKNOTES_DATA_DIR = original_data_dir
   end)
 
   it("shares one database path, cache, and note set across two branches and two commits", function()

@@ -1,16 +1,16 @@
---- diffnotes.commands — user command handlers.
+--- hunknotes.commands — user command handlers.
 ---
---- Commands and keymaps call the same actions (diffnotes.notes); this module
+--- Commands and keymaps call the same actions (hunknotes.notes); this module
 --- only owns the prompt-and-report UX around them.
 
-local browser = require("diffnotes.browser")
-local diff = require("diffnotes.diff")
-local duckdb = require("diffnotes.duckdb")
-local marks = require("diffnotes.marks")
-local notes = require("diffnotes.notes")
-local session = require("diffnotes.session")
-local store = require("diffnotes.store")
-local scope_mod = require("diffnotes.scope")
+local browser = require("hunknotes.browser")
+local diff = require("hunknotes.diff")
+local duckdb = require("hunknotes.duckdb")
+local marks = require("hunknotes.marks")
+local notes = require("hunknotes.notes")
+local session = require("hunknotes.session")
+local store = require("hunknotes.store")
+local scope_mod = require("hunknotes.scope")
 
 local M = {}
 
@@ -31,24 +31,24 @@ end
 
 --- Open/focus the scope browser. Inside a review this creates or focuses its
 --- dock; outside a review it opens the independent home browser. Bare
---- :DiffNotes uses this entry point; :DiffNotes open remains the review opener.
+--- :HunkNotes uses this entry point; :HunkNotes open remains the review opener.
 function M.browser()
   local tab = current_tab()
   local attachment = session.get(tab)
   if not attachment or not attachment.scope then
     local root, root_err = scope_mod.git_root(vim.fn.getcwd())
     if not root then
-      vim.notify("diffnotes: " .. (root_err or "not a git repository"), vim.log.levels.ERROR)
+      vim.notify("hunknotes: " .. (root_err or "not a git repository"), vim.log.levels.ERROR)
       return
     end
     local scope, scope_err = scope_mod.resolve(root)
     if not scope then
-      vim.notify("diffnotes: " .. (scope_err or "could not resolve note scope"), vim.log.levels.ERROR)
+      vim.notify("hunknotes: " .. (scope_err or "could not resolve note scope"), vim.log.levels.ERROR)
       return
     end
     local opened, err = browser.open(scope)
     if not opened then
-      vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
+      vim.notify("hunknotes: " .. tostring(err), vim.log.levels.ERROR)
     end
     return opened
   end
@@ -63,7 +63,7 @@ function M.browser()
     },
   })
   if not opened then
-    vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. tostring(err), vim.log.levels.ERROR)
     return
   end
   for _, dock in ipairs(opened.state.docks or {}) do
@@ -81,7 +81,7 @@ function M.browser()
     result, dock_err = browser.review_opened(scope, tab)
   end
   if not result then
-    vim.notify("diffnotes: " .. tostring(dock_err), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. tostring(dock_err), vim.log.levels.ERROR)
   end
   return result
 end
@@ -90,10 +90,10 @@ end
 function M.diagnostics()
   local report, err = duckdb.diagnostics()
   if not report then
-    vim.notify("diffnotes: " .. (err or "DuckDB diagnostics failed"), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. (err or "DuckDB diagnostics failed"), vim.log.levels.ERROR)
     return
   end
-  vim.notify("diffnotes: " .. report.version .. "; health query OK", vim.log.levels.INFO)
+  vim.notify("hunknotes: " .. report.version .. "; health query OK", vim.log.levels.INFO)
 end
 
 local function prompt_add(opts)
@@ -103,7 +103,7 @@ local function prompt_add(opts)
     end
     local note, err = notes.add(current_tab(), text, opts)
     if not note then
-      vim.notify("diffnotes: " .. (err or "could not add note"), vim.log.levels.ERROR)
+      vim.notify("hunknotes: " .. (err or "could not add note"), vim.log.levels.ERROR)
     end
   end)
 end
@@ -126,12 +126,12 @@ end
 function M.clear()
   local att = session.get(current_tab())
   if not att then
-    vim.notify("diffnotes: no active review", vim.log.levels.ERROR)
+    vim.notify("hunknotes: no active review", vim.log.levels.ERROR)
     return
   end
   local label = att.scope_label or att.storage_scope
   local choice = vim.fn.confirm(
-    ("Clear ALL diffnotes for %s? This deletes every note of the project across every branch and commit."):format(label),
+    ("Clear ALL hunknotes for %s? This deletes every note of the project across every branch and commit."):format(label),
     "&No\n&Yes", 1)
   if choice ~= 2 then
     return
@@ -160,7 +160,7 @@ function M.clear()
     end
   end
   if not ok then
-    vim.notify("diffnotes: " .. (err or "clear failed"), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. (err or "clear failed"), vim.log.levels.ERROR)
   end
 end
 
@@ -168,22 +168,22 @@ end
 function M.export()
   local markdown, err = notes.export_markdown(current_tab())
   if not markdown then
-    vim.notify("diffnotes: " .. (err or "export failed"), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. (err or "export failed"), vim.log.levels.ERROR)
     return
   end
   if vim.fn.has("clipboard") == 0 then
-    vim.notify("diffnotes: clipboard not available", vim.log.levels.ERROR)
+    vim.notify("hunknotes: clipboard not available", vim.log.levels.ERROR)
     return
   end
   vim.fn.setreg("+", markdown)
-  vim.notify("diffnotes: exported to clipboard", vim.log.levels.INFO)
+  vim.notify("hunknotes: exported to clipboard", vim.log.levels.INFO)
 end
 
 --- Close the review (the DiffBandit session) without deleting notes.
 function M.close()
   local ok = diff.close()
   if not ok then
-    vim.notify("diffnotes: no active review", vim.log.levels.ERROR)
+    vim.notify("hunknotes: no active review", vim.log.levels.ERROR)
   end
 end
 
@@ -193,17 +193,17 @@ end
 ---@param open_review fun(): table|nil, string|nil
 open_scoped = function(resolve_scope, open_review)
   if not diff.available() then
-    vim.notify("diffnotes: DiffBandit is not installed", vim.log.levels.ERROR)
+    vim.notify("hunknotes: DiffBandit is not installed", vim.log.levels.ERROR)
     return
   end
   local root, rerr = scope_mod.git_root(vim.fn.getcwd())
   if not root then
-    vim.notify("diffnotes: " .. (rerr or "not a git repository"), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. (rerr or "not a git repository"), vim.log.levels.ERROR)
     return
   end
   local scope, serr = resolve_scope(root)
   if not scope then
-    vim.notify("diffnotes: " .. (serr or "invalid revision"), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. (serr or "invalid revision"), vim.log.levels.ERROR)
     return
   end
   local handoff = browser.current_handoff()
@@ -225,7 +225,7 @@ open_scoped = function(resolve_scope, open_review)
   end
   if err then
     session.take_pending_scope() -- clear the staged scope if no session opened
-    vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. tostring(err), vim.log.levels.ERROR)
   end
 end
 

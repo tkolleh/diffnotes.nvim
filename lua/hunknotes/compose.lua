@@ -1,10 +1,10 @@
---- diffnotes.compose — thin Neovim adapter for a browser-owned draft.
+--- hunknotes.compose — thin Neovim adapter for a browser-owned draft.
 ---
 --- The browser owns draft identity, target, and completion. This module only
 --- translates buffer lines to/from a multiline body, installs :w/<Esc> actions,
 --- and moves focus. Save/cancel behavior is injected to avoid a browser cycle.
 
-local keyhelp = require("diffnotes.util.keyhelp")
+local keyhelp = require("hunknotes.util.keyhelp")
 
 local M = {}
 
@@ -89,7 +89,7 @@ function M.attach(opts)
   vim.api.nvim_create_autocmd("BufWriteCmd", {
     group = opts.group,
     buffer = buf,
-    desc = "DiffNotes: save the current draft",
+    desc = "HunkNotes: save the current draft",
     callback = function()
       local body, err = M.body(buf)
       if not body then

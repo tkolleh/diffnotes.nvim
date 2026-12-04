@@ -1,4 +1,4 @@
---- diffnotes.marks — render note marks as extmarks on the diff panes.
+--- hunknotes.marks — render note marks as extmarks on the diff panes.
 ---
 --- A note's extmark goes on the pane its target names (left_buf or right_buf),
 --- at that pane's own line, and only while that note's path is the file the
@@ -6,14 +6,14 @@
 --- alignment padding is added and buffer editability is never changed. File
 --- notes have no line and are not rendered as a line mark.
 
-local config = require("diffnotes.config")
+local config = require("hunknotes.config")
 
 local M = {}
 
 local ns
 local function namespace()
   if not ns then
-    ns = vim.api.nvim_create_namespace("diffnotes")
+    ns = vim.api.nvim_create_namespace("hunknotes")
   end
   return ns
 end

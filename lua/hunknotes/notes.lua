@@ -1,16 +1,16 @@
---- diffnotes.notes — note actions.
+--- hunknotes.notes — note actions.
 ---
 --- Resolves targets from explicit pane snapshots, builds notes with stable ids,
 --- and persists scoped mutations. Browser and quick-add callers share one note
 --- construction path; cached notes are refreshed only after durable success.
 
-local diff = require("diffnotes.diff")
-local target = require("diffnotes.target")
-local model = require("diffnotes.model")
-local store = require("diffnotes.store")
-local session = require("diffnotes.session")
-local marks = require("diffnotes.marks")
-local export_mod = require("diffnotes.export")
+local diff = require("hunknotes.diff")
+local target = require("hunknotes.target")
+local model = require("hunknotes.model")
+local store = require("hunknotes.store")
+local session = require("hunknotes.session")
+local marks = require("hunknotes.marks")
+local export_mod = require("hunknotes.export")
 
 local M = {}
 
@@ -279,7 +279,7 @@ function M.add(tabpage, text, opts)
   opts = opts or {}
   local att = session.get(tabpage)
   if not att then
-    return nil, "no diffnotes attachment"
+    return nil, "no hunknotes attachment"
   end
   if text == nil or text == "" then
     return nil, "empty note"
@@ -302,13 +302,13 @@ function M.add(tabpage, text, opts)
   -- Quick-add persists outside the browser runtime; re-project any open browser
   -- from the store cache (cache-only, never a second write). browser.lua
   -- requires notes.lua at load, so require it lazily to avoid a cycle.
-  local browser = require("diffnotes.browser")
+  local browser = require("hunknotes.browser")
   local called, projected, projection_err =
     pcall(browser.notes_changed, att.scope or att.storage_scope)
   if not called then
-    vim.notify("diffnotes: " .. tostring(projected), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. tostring(projected), vim.log.levels.ERROR)
   elseif not projected and projection_err ~= nil then
-    vim.notify("diffnotes: " .. tostring(projection_err), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. tostring(projection_err), vim.log.levels.ERROR)
   end
   return stored
 end
@@ -320,7 +320,7 @@ end
 function M.list(tabpage)
   local att = session.get(tabpage)
   if not att then
-    return nil, "no diffnotes attachment"
+    return nil, "no hunknotes attachment"
   end
   return store.for_project(att.storage_scope)
 end
@@ -605,7 +605,7 @@ end
 function M.export_markdown(tabpage)
   local att = session.get(tabpage)
   if not att then
-    return nil, "no diffnotes attachment"
+    return nil, "no hunknotes attachment"
   end
   local list = store.for_project(att.storage_scope)
   if #list == 0 then

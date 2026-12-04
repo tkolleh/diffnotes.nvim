@@ -1,9 +1,9 @@
---- diffnotes.scope — canonical project identity and review origin metadata.
+--- hunknotes.scope — canonical project identity and review origin metadata.
 ---
 --- Resolves a stable, filename-safe project id from a git root and captures
 --- the current review's branch/commit as informational origin metadata. This
 --- is the only module that shells out to git for this purpose; it holds no
---- diffnotes state.
+--- hunknotes state.
 ---
 --- Identity model (docs/notes-browser-plan.md §3.2):
 ---   * The storage key (`identity` == `key`) is ALWAYS the project id: one

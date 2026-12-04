@@ -1,7 +1,7 @@
-local marks = require("diffnotes.marks")
-local model = require("diffnotes.model")
+local marks = require("hunknotes.marks")
+local model = require("hunknotes.model")
 
-describe("diffnotes.marks", function()
+describe("hunknotes.marks", function()
   local left_buf, right_buf
 
   before_each(function()

@@ -1,4 +1,4 @@
---- diffnotes.util.keyhelp — live, buffer-local key help.
+--- hunknotes.util.keyhelp — live, buffer-local key help.
 ---
 --- Mappings register their section through opts(). Help reads Neovim's actual
 --- buffer-local mappings when opened, so remapped, disabled, and contextual
@@ -7,7 +7,7 @@
 
 local M = {}
 
-M.PREFIX = "DiffNotes: "
+M.PREFIX = "HunkNotes: "
 M.SECTIONS = { "General", "Browser", "Compose" }
 
 local section_rank = {}
@@ -18,14 +18,14 @@ end
 local tags = {} -- buf -> desc -> { section, order }
 local order_seq = 0
 local cleanup_group
-local help_ns = vim.api.nvim_create_namespace("DiffNotesKeyHelpWindow")
+local help_ns = vim.api.nvim_create_namespace("HunkNotesKeyHelpWindow")
 local open_help
 
 local function ensure_cleanup()
   if cleanup_group then
     return
   end
-  cleanup_group = vim.api.nvim_create_augroup("DiffNotesKeyHelp", { clear = true })
+  cleanup_group = vim.api.nvim_create_augroup("HunkNotesKeyHelp", { clear = true })
   vim.api.nvim_create_autocmd("BufWipeout", {
     group = cleanup_group,
     callback = function(args)
@@ -37,7 +37,7 @@ local function ensure_cleanup()
   })
 end
 
---- Extend mapping options with a DiffNotes description and help section.
+--- Extend mapping options with a HunkNotes description and help section.
 ---@param buf number|nil
 ---@param section string|nil
 ---@param desc string
@@ -176,7 +176,7 @@ local function build_lines(sections)
     end
   end
   if #sections == 0 then
-    lines[#lines + 1] = " No DiffNotes keys in this window."
+    lines[#lines + 1] = " No HunkNotes keys in this window."
   end
   lines[#lines + 1] = ""
   lines[#lines + 1] = " q or <Esc> closes this window."
@@ -229,7 +229,7 @@ function M.open(buf, opts)
       hl_group = mark.hl,
     })
   end
-  for name, value in pairs({ modifiable = false, bufhidden = "wipe", filetype = "diffnotes-help" }) do
+  for name, value in pairs({ modifiable = false, bufhidden = "wipe", filetype = "hunknotes-help" }) do
     pcall(vim.api.nvim_set_option_value, name, value, { buf = help_buf })
   end
 
@@ -241,7 +241,7 @@ function M.open(buf, opts)
     height = height,
     style = "minimal",
     border = "rounded",
-    title = " DiffNotes keys" .. (opts.title and (": " .. opts.title) or "") .. " ",
+    title = " HunkNotes keys" .. (opts.title and (": " .. opts.title) or "") .. " ",
     title_pos = "center",
     zindex = 250,
   })

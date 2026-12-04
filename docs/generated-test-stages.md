@@ -86,7 +86,7 @@ The final adversarial review found one code defect and fixed it:
   The shared runtime's stored scope keeps the origin of whichever review last
   opened/reopened it; docking a second review of the same project never replaces
   it, so a compose add in a second dock stamped the FIRST opener's branch/sha.
-  `lua/diffnotes/browser.lua` now captures the origin from the composing dock's
+  `lua/hunknotes/browser.lua` now captures the origin from the composing dock's
   own review attachment (`compose_origin`), and the pure `save_new` transition
   accepts an explicit `event.origin` (an all-nil origin for home-browser composes
   leaves the fields empty, matching the spec's "outside a review origin is

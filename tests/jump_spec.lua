@@ -1,7 +1,7 @@
-local notes = require("diffnotes.notes")
-local model = require("diffnotes.model")
+local notes = require("hunknotes.notes")
+local model = require("hunknotes.model")
 
-describe("diffnotes.notes.jump", function()
+describe("hunknotes.notes.jump", function()
   local left_buf, right_buf
   local goto_result = true
   local snapshot
@@ -24,7 +24,7 @@ describe("diffnotes.notes.jump", function()
     pcall(vim.cmd, "silent! only")
   end)
 
-  -- obligation: contract-signature.DiffNoteNavigation.jump_to
+  -- obligation: contract-signature.HunkNoteNavigation.jump_to
   it("lands on the left pane and line for a left note", function()
     local note = model.note("1", "a", "x", model.target_line("f.lua", "left", 3))
     local ok, err = notes.jump(1, note)

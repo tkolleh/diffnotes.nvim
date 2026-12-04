@@ -1,4 +1,4 @@
-local browser = require("diffnotes.browser")
+local browser = require("hunknotes.browser")
 local h = require("tests.browser_helpers")
 
 local function open_with_note()
@@ -20,7 +20,7 @@ local function compose_edit(state, note)
   return result.state
 end
 
-describe("diffnotes compose drafts", function()
+describe("hunknotes compose drafts", function()
   -- obligation: rule-success.StartingComposeAtNote
   -- obligation: rule-entity-creation.StartingComposeAtNote.1
   -- obligation: entity-fields.ComposeDraft
@@ -55,7 +55,7 @@ describe("diffnotes compose drafts", function()
   -- obligation: rule-entity-creation.StartingComposeAtDiffCursor.1
   it("captures a diff-cursor target before focusing an empty add draft", function()
     local state = h.open(h.scope())
-    local target = require("diffnotes.model").target_range("b.lua", "right", 8, 3)
+    local target = require("hunknotes.model").target_range("b.lua", "right", 8, 3)
     local result, err = browser.transition(state, { kind = "compose_at_cursor", target = target })
 
     assert.is_nil(err)
@@ -69,7 +69,7 @@ describe("diffnotes compose drafts", function()
   -- obligation: rule-failure.StartingComposeAtDiffCursor.2
   it("rejects diff-cursor compose when closed or already composing", function()
     local state, note = open_with_note()
-    local target = require("diffnotes.model").target_file("a.lua")
+    local target = require("hunknotes.model").target_file("a.lua")
     local drafting = compose_at_note(state, note)
     h.reject(drafting, { kind = "compose_at_cursor", target = target })
     state.lifecycle = "closed"
@@ -125,7 +125,7 @@ describe("diffnotes compose drafts", function()
   end)
 end)
 
-describe("diffnotes compose save", function()
+describe("hunknotes compose save", function()
   -- obligation: rule-success.SavingNewDraft
   -- obligation: entity-fields.Note
   -- obligation: entity-optional.Note.modified_at
@@ -265,7 +265,7 @@ describe("diffnotes compose save", function()
   end)
 end)
 
-describe("diffnotes delete and resolve", function()
+describe("hunknotes delete and resolve", function()
   -- obligation: rule-success.RequestingNoteDeletion
   it("requests confirmation before deleting a selected note", function()
     local state, note = open_with_note()

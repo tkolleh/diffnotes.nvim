@@ -1,4 +1,4 @@
-describe("diffnotes command diagnostics surface", function()
+describe("hunknotes command diagnostics surface", function()
   local calls
   local notifications
   local original_notify
@@ -11,7 +11,7 @@ describe("diffnotes command diagnostics surface", function()
       notifications[#notifications + 1] = { message = message, level = level }
     end
 
-    package.loaded["diffnotes.commands"] = {
+    package.loaded["hunknotes.commands"] = {
       browser = function() calls.browser = (calls.browser or 0) + 1 end,
       open = function() calls.open = (calls.open or 0) + 1 end,
       add = function(range) calls.add = { range = range } end,
@@ -25,47 +25,47 @@ describe("diffnotes command diagnostics surface", function()
       range = function(base, tip) calls.range = { base, tip } end,
       merge_base = function(base, tip) calls.merge_base = { base, tip } end,
     }
-    vim.g.loaded_diffnotes = nil
-    vim.cmd("runtime plugin/diffnotes.lua")
+    vim.g.loaded_hunknotes = nil
+    vim.cmd("runtime plugin/hunknotes.lua")
   end)
 
   after_each(function()
     vim.notify = original_notify
-    package.loaded["diffnotes.commands"] = nil
-    vim.g.loaded_diffnotes = nil
-    pcall(vim.api.nvim_del_user_command, "DiffNotes")
+    package.loaded["hunknotes.commands"] = nil
+    vim.g.loaded_hunknotes = nil
+    pcall(vim.api.nvim_del_user_command, "HunkNotes")
   end)
 
-  -- obligation: rule-success.CheckingDiffNotesHealth
+  -- obligation: rule-success.CheckingHunkNotesHealth
   it("routes diagnostics to the read-only health check", function()
-    vim.cmd("DiffNotes diagnostics")
+    vim.cmd("HunkNotes diagnostics")
     assert.are.same(1, calls.diagnostics)
     assert.are.same({}, notifications)
   end)
 
   it("keeps add and file as quick-add commands", function()
-    vim.cmd("DiffNotes add")
-    vim.cmd("DiffNotes file")
+    vim.cmd("HunkNotes add")
+    vim.cmd("HunkNotes file")
     assert.is_not_nil(calls.add)
     assert.are.same(1, calls.file)
   end)
 
-  -- obligation: surface-actor.DiffNotesCommands
-  -- obligation: surface-provides.DiffNotesCommands
-  it("routes bare :DiffNotes to the browser rather than the legacy diff opener", function()
-    vim.cmd("DiffNotes")
+  -- obligation: surface-actor.HunkNotesCommands
+  -- obligation: surface-provides.HunkNotesCommands
+  it("routes bare :HunkNotes to the browser rather than the legacy diff opener", function()
+    vim.cmd("HunkNotes")
     assert.are.same(1, calls.browser)
     assert.is_nil(calls.open)
   end)
 
-  it("keeps explicit :DiffNotes open on the review opener", function()
-    vim.cmd("DiffNotes open")
+  it("keeps explicit :HunkNotes open on the review opener", function()
+    vim.cmd("HunkNotes open")
     assert.are.same(1, calls.open)
     assert.is_nil(calls.browser)
   end)
 
   it("rejects the removed list subcommand instead of invoking the picker", function()
-    vim.cmd("DiffNotes list")
+    vim.cmd("HunkNotes list")
     assert.is_nil(calls.list)
     assert.are.same(1, #notifications)
     assert.matches("unknown subcommand: list", notifications[1].message)

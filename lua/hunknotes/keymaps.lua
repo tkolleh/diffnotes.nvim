@@ -1,4 +1,4 @@
---- diffnotes.keymaps — buffer-local mappings for a diff session, with
+--- hunknotes.keymaps — buffer-local mappings for a diff session, with
 --- save/restore of displaced mappings so detach leaves no trace.
 
 local M = {}

@@ -1,7 +1,7 @@
---- diffnotes.target — resolve a note target from a pane snapshot.
+--- hunknotes.target — resolve a note target from a pane snapshot.
 ---
 --- Pure module: no editor UI, no database access, no I/O. Requires only
---- diffnotes.model and delegates every valid target back to it.
+--- hunknotes.model and delegates every valid target back to it.
 ---
 --- A snapshot is a plain table:
 ---
@@ -10,7 +10,7 @@
 --- On a rename, left_path is the old path and right_path is the new path; they
 --- stay distinct. The snapshot's side selects which path anchors the note.
 
-local model = require("diffnotes.model")
+local model = require("hunknotes.model")
 
 local M = {}
 

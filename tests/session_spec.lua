@@ -1,6 +1,6 @@
-local session = require("diffnotes.session")
+local session = require("hunknotes.session")
 
-describe("diffnotes.session", function()
+describe("hunknotes.session", function()
   before_each(function()
     session.reset()
   end)

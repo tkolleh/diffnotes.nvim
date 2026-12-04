@@ -1,13 +1,13 @@
-local hooks = require("diffnotes.hooks")
-local session = require("diffnotes.session")
-local store = require("diffnotes.store")
-local storage = require("diffnotes.storage")
-local marks = require("diffnotes.marks")
-local keymaps = require("diffnotes.keymaps")
-local model = require("diffnotes.model")
-local scope_mod = require("diffnotes.scope")
+local hooks = require("hunknotes.hooks")
+local session = require("hunknotes.session")
+local store = require("hunknotes.store")
+local storage = require("hunknotes.storage")
+local marks = require("hunknotes.marks")
+local keymaps = require("hunknotes.keymaps")
+local model = require("hunknotes.model")
+local scope_mod = require("hunknotes.scope")
 
-describe("diffnotes.hooks", function()
+describe("hunknotes.hooks", function()
   local left_buf, right_buf, snapshot, test_scope
 
   before_each(function()
@@ -89,7 +89,7 @@ describe("diffnotes.hooks", function()
     vim.notify = original_notify
 
     assert.is_nil(session.get(2))
-    assert.are.same({ "diffnotes: not a git repository" }, messages)
+    assert.are.same({ "hunknotes: not a git repository" }, messages)
   end)
 
   it("on_file_changed re-renders marks for the new file", function()

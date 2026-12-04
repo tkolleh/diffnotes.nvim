@@ -1,0 +1,233 @@
+*hunknotes.txt*  File, line, and range notes on diffs in Neovim  *hunknotes*
+
+==============================================================================
+CONTENTS                                                        *hunknotes-contents*
+
+  1. Introduction                         |hunknotes-intro|
+  2. Quick start                          |hunknotes-quickstart|
+  3. Note model                           |hunknotes-model|
+  4. Notes browser                        |hunknotes-browser|
+  5. Export format                        |hunknotes-export|
+  6. Commands                             |hunknotes-commands|
+  7. Requirements                         |hunknotes-requirements|
+  8. Installation                         |hunknotes-install|
+  9. Data & safety                        |hunknotes-data|
+
+==============================================================================
+1. Introduction                                               *hunknotes-intro*
+
+hunknotes.nvim adds file, line, and range notes on diffs in Neovim: notes are
+anchored to the left (source) or right (destination) pane, browsed and resolved
+in a notes browser, persisted per Git project, and exported as Markdown. It
+also opens commit, range, and merge-base reviews through the diff engine.
+
+DiffBandit is the diff engine: it owns files, buffers, editing, and navigation.
+hunknotes owns notes — their presentation, persistence, and export — and never
+re-implements diffing.
+
+STATUS: in development. The working-tree milestone and commit/range/merge-base
+reviews are implemented and tested; installation and the first release are in
+progress.
+
+==============================================================================
+2. Quick start                                            *hunknotes-quickstart*
+
+    require('hunknotes').setup({})
+
+Loading the module is quiet: it registers no mappings, starts no timers, reads
+no database, and opens no tab. `setup()` is idempotent; a repeated call must
+not duplicate mappings or autocmds.
+
+First commands:
+
+    :HunkNotes               open/focus the notes browser (home or review dock)
+    :HunkNotes add           add a line note at the cursor
+    :'<,'>HunkNotes add      add a range note over the selection
+    :HunkNotes file          add a file note for the active pane
+    :HunkNotes export        copy the project's notes as Markdown
+
+==============================================================================
+3. Note model                                                    *hunknotes-model*
+
+A note is:
+
+>lua
+    {
+      id     = "…",   -- stable note id
+      author = "…",   -- string
+      text   = "…",   -- string, may be multi-line
+      target = { … }, -- see below
+    }
+<
+
+A target is one of:
+
+>lua
+    { kind = "file",  path = "lua/foo.lua" }
+    { kind = "line",  path = "lua/foo.lua", side = "left", line = 9 }
+    { kind = "range", path = "lua/foo.lua", side = "right", first = 4, last = 9 }
+<
+
+`side` is `"left"` (source/original pane) or `"right"` (destination/modified
+pane). A file target has no side or line. A line or range target must have a
+side and positive one-based bounds. Reversed range bounds are normalized once
+(`first` <= `last`); there is no "no line" sentinel value.
+
+A note may also carry informational origin metadata — `branch_name`,
+`commit_oid`, and `commit_sha` — captured once from the composing context:
+the review the note was created in, or the project's current worktree origin
+for notes added from the home browser. Origin is display and provenance
+information only: it never determines which notes a read returns or whether a
+note is visible. When neither context yields a resolvable origin, the note has
+no origin and its row renders `?` in the sha position.
+
+==============================================================================
+4. Notes browser                                             *hunknotes-browser*
+
+Bare `:HunkNotes` opens or focuses the browser for the current project. Outside
+a review it opens the standalone home browser. Inside a review it creates or
+focuses that tab's dock. `:HunkNotes open` explicitly opens a worktree review;
+opening it from a visible home transfers that browser into the review dock.
+The former `list` picker has been removed.
+
+Every branch, commit, review mode, review tab, home browser, and dock in a
+project sees the same note set, ordered most recent first. Each row shows the
+note's line or range and its own origin short sha (the review it was captured
+in); a note without an origin renders `?` in the sha position. The sha is never
+borrowed from the current review and never re-resolved during rendering.
+
+The read-only list uses buffer-local normal-mode mappings:
+
+    i             Add at the selected note's target, or at the diff cursor when
+                  no note is selected. The target is captured before compose
+                  takes focus.
+    e             Edit the selected note's complete multiline body.
+    d             Delete the selected note id after confirmation (default No).
+    <CR>          Jump to the selected note's file, side, and first line.
+    <Space>       Toggle the selected note's resolved state.
+    p             Toggle detail for the selected note and all notes at the same
+                  target. Detail is read-only and follows the list selection.
+    R             Reload notes from storage.
+    q             Close the notes browser without closing the review.
+    g?            Show the live buffer-local key help.
+
+The compose buffer is modifiable and starts in Insert mode. `:w` saves through
+`BufWriteCmd`; normal-mode `<Esc>` cancels the draft and restores list focus.
+An empty save is rejected and leaves the draft open. Cancelling never writes to
+storage. Add preserves the captured target; edit changes only the body and
+modification time. Visible list and mark updates follow durable success.
+
+Docking and cursor-follow are enabled by default. Follow waits 150 ms, runs only
+in the actual focused dock list, and never reads DuckDB on cursor movement.
+Configure them through `setup()`:
+
+>lua
+    require('hunknotes').setup({
+      browser = {
+        dock = true,
+        follow = true,
+        follow_debounce_ms = 150,
+      },
+    })
+<
+
+==============================================================================
+5. Export format                                                *hunknotes-export*
+
+`hunknotes.export(notes)` produces deterministic Markdown. Notes are grouped by
+path and sorted by path (ascending), then side (file, left, right), then
+position, then id (the stable tie-breaker):
+
+    # Diff notes
+
+    ## <path>
+
+    - **<label>** (<author>)
+      <text line 1>
+      <text line 2>
+
+`<label>` is `file`, `<side> line <n>`, or `<side> range <first>-<last>`.
+Multi-line text is indented two spaces under the bullet. Output ends with one
+trailing newline.
+
+==============================================================================
+6. Commands                                                  *hunknotes-commands*
+
+Implemented:
+
+    :HunkNotes            open/focus the notes browser (home or review dock)
+    :HunkNotes open       open a working-tree diff
+    :HunkNotes add        add a line note at the cursor
+    :'<,'>HunkNotes add   add a range note over the selection
+    :HunkNotes file       add a file note for the active pane
+    :HunkNotes diagnostics  check DuckDB executable and query health (read-only)
+    :HunkNotes export     copy the project's notes as Markdown
+    :HunkNotes close        close the review without deleting notes
+    :HunkNotes clear        delete ALL notes of the project, across every
+                            branch and commit (after confirmation; project-wide)
+    :HunkNotes commit REV   review a single commit against its parent
+    :HunkNotes range BASE TIP   review an exact tip-to-tip comparison
+    :HunkNotes merge-base BASE [TIP]  review the fork point to TIP
+
+Reviews remain pinned snapshots: every ref (branch, tag, or HEAD) is resolved to
+its full commit object id when the review opens, so a review is a stable
+snapshot of a specific comparison. The note database is project-wide: branch and
+commit identity stay on notes only as informational origin metadata and never
+select which notes are visible. A root commit (no parent) reviews the entire
+initial commit.
+
+==============================================================================
+7. Requirements                                          *hunknotes-requirements*
+
+- Neovim 0.11+
+- Git
+- `duckdb` on PATH
+- DiffBandit: https://github.com/tkolleh/diffbandit.nvim
+
+==============================================================================
+8. Installation                                              *hunknotes-install*
+
+hunknotes.nvim requires DiffBandit (the diff engine) and the `duckdb` CLI on
+PATH. With lazy.nvim:
+
+>lua
+    {
+      'tkolleh/hunknotes.nvim',
+      dependencies = { 'tkolleh/diffbandit.nvim' },
+      config = function()
+        require('hunknotes').setup({})
+      end,
+    }
+<
+
+==============================================================================
+9. Data & safety                                                *hunknotes-data*
+
+Notes live under `stdpath('data')/hunknotes/` in one `<project_id>.db` (schema
+v3) per Git project, where `project_id` hashes the canonical project root. Path
+aliases (for example `/var` vs `/private/var`) are canonicalized, and worktrees
+of one repository share one project database; unrelated roots and clones never
+merge. Back up or move that directory to relocate notes. Only this directory is
+writable by the plugin.
+
+The note database is project-wide: every branch, commit, review mode, review
+tab, home browser, and dock in a project sees the same note set. Branch and
+commit identity stay on notes only as informational origin metadata and never
+select which notes are visible. `:HunkNotes clear` deletes ALL notes of the
+project across every branch and commit, after confirmation; a failure preserves
+visible notes and reports the error.
+
+Legacy data migration: on the first data-directory resolution of a session, if
+the legacy `stdpath('data')/diffnotes/` directory exists and
+`stdpath('data')/hunknotes/` does not, hunknotes asks once whether to move it
+(default: No). On confirmation it renames the directory; a failure is reported
+and nothing is claimed migrated. The migration is never automatic, never
+prompts twice in one session, and never touches other directories or
+review.nvim data. When a project database is first created as schema v3, a
+one-time user-authorized cleanup can delete recognized legacy per-scope `.db`
+and `.db.wal` files of the same project without importing rows.
+
+hunknotes uses distinct commands, help tags, and data paths from review.nvim,
+so the two plugins can coexist.
+
+vim:tw=78:ts=8:noet:ft=help:norl:

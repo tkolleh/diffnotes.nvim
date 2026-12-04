@@ -1,7 +1,7 @@
-local m = require("diffnotes.model")
-local exporter = require("diffnotes.export")
+local m = require("hunknotes.model")
+local exporter = require("hunknotes.export")
 
-describe("diffnotes.export", function()
+describe("hunknotes.export", function()
   describe("empty input", function()
     it("renders only the header for no notes", function()
       assert.are.same("# Diff notes\n", exporter.export({}))

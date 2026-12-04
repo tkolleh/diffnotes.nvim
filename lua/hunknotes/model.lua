@@ -1,4 +1,4 @@
---- diffnotes.model — note and target domain types.
+--- hunknotes.model — note and target domain types.
 ---
 --- Pure value transformations: no editor UI, no database access, no I/O.
 --- The domain model is:

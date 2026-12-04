@@ -1,5 +1,5 @@
-local storage = require("diffnotes.storage")
-local duckdb = require("diffnotes.duckdb")
+local storage = require("hunknotes.storage")
+local duckdb = require("hunknotes.duckdb")
 
 local PID = "111111111111"
 local OTHER_PID = "222222222222"
@@ -25,7 +25,7 @@ local function legacy_path(name)
   return storage.base_dir() .. "/" .. name
 end
 
-describe("diffnotes.storage legacy cleanup", function()
+describe("hunknotes.storage legacy cleanup", function()
   local original_confirm
   local original_data_dir
   local legacy_names
@@ -34,10 +34,10 @@ describe("diffnotes.storage legacy cleanup", function()
 
   before_each(function()
     original_confirm = vim.fn.confirm
-    original_data_dir = vim.env.DIFFNOTES_DATA_DIR
+    original_data_dir = vim.env.HUNKNOTES_DATA_DIR
     -- Every destructive fixture lives in a temporary data dir, never the
-    -- developer's real DIFFNOTES_DATA_DIR.
-    vim.env.DIFFNOTES_DATA_DIR = vim.fn.tempname()
+    -- developer's real HUNKNOTES_DATA_DIR.
+    vim.env.HUNKNOTES_DATA_DIR = vim.fn.tempname()
     vim.fn.mkdir(storage.base_dir(), "p")
 
     -- Recognized legacy scoped files for this project (one of each kind plus
@@ -71,7 +71,7 @@ describe("diffnotes.storage legacy cleanup", function()
     }
 
     -- review.nvim-style data lives in a DIFFERENT directory and is never
-    -- touched (cleanup only scans the DiffNotes data dir).
+    -- touched (cleanup only scans the HunkNotes data dir).
     review_dir = vim.fn.tempname()
     vim.fn.mkdir(review_dir .. "/review", "p")
     write_file(review_dir .. "/review/notes.db", "REVIEW-NVIM-DATA")
@@ -97,7 +97,7 @@ describe("diffnotes.storage legacy cleanup", function()
     for name in pairs(kept_sentinels) do
       os.remove(legacy_path(name))
     end
-    vim.env.DIFFNOTES_DATA_DIR = original_data_dir
+    vim.env.HUNKNOTES_DATA_DIR = original_data_dir
   end)
 
   it("declined cleanup leaves every legacy file and still creates the v3 DB", function()
@@ -199,14 +199,14 @@ describe("diffnotes.storage legacy cleanup", function()
   end)
 end)
 
-describe("diffnotes.storage legacy cleanup kind-pattern edge cases", function()
+describe("hunknotes.storage legacy cleanup kind-pattern edge cases", function()
   local original_confirm
   local original_data_dir
 
   before_each(function()
     original_confirm = vim.fn.confirm
-    original_data_dir = vim.env.DIFFNOTES_DATA_DIR
-    vim.env.DIFFNOTES_DATA_DIR = vim.fn.tempname()
+    original_data_dir = vim.env.HUNKNOTES_DATA_DIR
+    vim.env.HUNKNOTES_DATA_DIR = vim.fn.tempname()
     vim.fn.mkdir(storage.base_dir(), "p")
     storage.clear(PID)
   end)
@@ -217,7 +217,7 @@ describe("diffnotes.storage legacy cleanup kind-pattern edge cases", function()
     for _, name in ipairs(vim.fn.readdir(storage.base_dir())) do
       os.remove(storage.base_dir() .. "/" .. name)
     end
-    vim.env.DIFFNOTES_DATA_DIR = original_data_dir
+    vim.env.HUNKNOTES_DATA_DIR = original_data_dir
   end)
 
   local function write_sentinel(name, bytes)

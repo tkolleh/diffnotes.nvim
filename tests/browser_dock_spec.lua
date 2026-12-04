@@ -1,9 +1,9 @@
-local browser = require("diffnotes.browser")
+local browser = require("hunknotes.browser")
 local h = require("tests.browser_helpers")
 
 local DOCK = { dock = true }
 
-describe("diffnotes.browser docks", function()
+describe("hunknotes.browser docks", function()
   -- obligation: rule-success.OpeningReviewFromBrowser
   -- obligation: rule-entity-creation.OpeningReviewFromBrowser.1
   -- obligation: entity-fields.ReviewDock
@@ -90,7 +90,7 @@ describe("diffnotes.browser docks", function()
   end)
 end)
 
-describe("diffnotes.browser dock disposal", function()
+describe("hunknotes.browser dock disposal", function()
   -- obligation: rule-success.ClosingNotesBrowser
   -- obligation: rule-success.DisposingNotesBrowser
   -- obligation: entity-relationship.NotesBrowser.draft

@@ -1,11 +1,11 @@
---- diffnotes.store — in-memory note cache, persisted through diffnotes.storage.
+--- hunknotes.store — in-memory note cache, persisted through hunknotes.storage.
 ---
 --- The cache is the synchronous read path for the UI. Every visible mutation
 --- follows its successful durable write and publishes deep value copies. Only
 --- an explicit clear_project deletes a database.
 
-local ordering = require("diffnotes.ordering")
-local storage = require("diffnotes.storage")
+local ordering = require("hunknotes.ordering")
+local storage = require("hunknotes.storage")
 
 local M = {}
 

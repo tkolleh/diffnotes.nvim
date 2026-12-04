@@ -1,12 +1,12 @@
-local browser = require("diffnotes.browser")
+local browser = require("hunknotes.browser")
 local h = require("tests.browser_helpers")
-local marks = require("diffnotes.marks")
-local notes = require("diffnotes.notes")
-local session = require("diffnotes.session")
-local storage = require("diffnotes.storage")
-local store = require("diffnotes.store")
+local marks = require("hunknotes.marks")
+local notes = require("hunknotes.notes")
+local session = require("hunknotes.session")
+local storage = require("hunknotes.storage")
+local store = require("hunknotes.store")
 
-describe("diffnotes quick-add refreshes an open browser", function()
+describe("hunknotes quick-add refreshes an open browser", function()
   local scope
   local left_buf, right_buf, snapshot
 
@@ -89,7 +89,7 @@ describe("diffnotes quick-add refreshes an open browser", function()
     assert.are.same(1, loads[1]) -- the projection came from the cache, not a reload
 
     local lines = vim.api.nvim_buf_get_lines(opened.list_buf, 0, -1, false)
-    assert.are.same("DiffNotes (2)", lines[1])
+    assert.are.same("HunkNotes (2)", lines[1])
     assert.is_not_nil(lines[2]:find("quick", 1, true))
     assert.are.same(3, #lines)
   end)

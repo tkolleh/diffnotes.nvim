@@ -1,6 +1,6 @@
 local diff
 
-describe("diffnotes.diff", function()
+describe("hunknotes.diff", function()
   local saved
   local fake
 
@@ -49,7 +49,7 @@ describe("diffnotes.diff", function()
     end
 
     package.loaded["diffbandit"] = fake
-    diff = require("diffnotes.diff")
+    diff = require("hunknotes.diff")
   end)
 
   after_each(function()

@@ -11,7 +11,7 @@ end
 local repo_root = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo_root)
 vim.opt.rtp:prepend(diffbandit_dir)
-vim.env.DIFFNOTES_DATA_DIR = vim.fn.tempname()
+vim.env.HUNKNOTES_DATA_DIR = vim.fn.tempname()
 
 local failed = 0
 local function ok(condition, message)
@@ -50,16 +50,16 @@ file:write("b1\nB2 changed\nb3\n")
 file:close()
 vim.fn.chdir(tmp)
 
-require("diffnotes").setup({})
-vim.cmd("runtime plugin/diffnotes.lua")
-local browser = require("diffnotes.browser")
-local diff = require("diffnotes.diff")
-local keyhelp = require("diffnotes.util.keyhelp")
-local model = require("diffnotes.model")
-local notes = require("diffnotes.notes")
-local session = require("diffnotes.session")
-local storage = require("diffnotes.storage")
-local store = require("diffnotes.store")
+require("hunknotes").setup({})
+vim.cmd("runtime plugin/hunknotes.lua")
+local browser = require("hunknotes.browser")
+local diff = require("hunknotes.diff")
+local keyhelp = require("hunknotes.util.keyhelp")
+local model = require("hunknotes.model")
+local notes = require("hunknotes.notes")
+local session = require("hunknotes.session")
+local storage = require("hunknotes.storage")
+local store = require("hunknotes.store")
 
 local function invoke(buf, lhs)
   local callback = vim.api.nvim_buf_call(buf, function()
@@ -177,7 +177,7 @@ ok(vim.api.nvim_get_option_value("modifiable", { buf = opened.compose_buf }) == 
 ok(opened.context and opened.context.tabpage == tab, "diff context is captured with the runtime")
 
 local lines = vim.api.nvim_buf_get_lines(opened.list_buf, 0, -1, false)
-ok(lines[1] == "DiffNotes (1)", "header owns row 1")
+ok(lines[1] == "HunkNotes (1)", "header owns row 1")
 ok(lines[2] and lines[2]:find(note.commit_sha, 1, true) ~= nil,
   "row uses the note's own origin sha: " .. vim.inspect({ row = lines[2], sha = note.commit_sha }))
 vim.api.nvim_win_set_cursor(opened.list_win, { 2, 0 })
@@ -186,7 +186,7 @@ ok(selected and selected.id == note.id, "row N+1 selects the persisted note")
 
 local resolved_mark = false
 for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(opened.list_buf, opened.ns, 0, -1, { details = true })) do
-  if mark[2] == 1 and mark[4] and mark[4].hl_group == "DiffNotesResolved" then
+  if mark[2] == 1 and mark[4] and mark[4].hl_group == "HunkNotesResolved" then
     resolved_mark = mark[4].end_col == #lines[2]
   end
 end
@@ -344,10 +344,10 @@ end
 -- change file, side, and line while preserving dock focus.
 diff.close()
 ok(diff.get_session(tab) == nil, "Stage 5 fixture closes the original review")
-vim.cmd("DiffNotes")
+vim.cmd("HunkNotes")
 local home = assert(browser.snapshot(scope))
 local home_buf = home.list_buf
-vim.cmd("DiffNotes open")
+vim.cmd("HunkNotes open")
 local handoff_tab = vim.api.nvim_get_current_tabpage()
 local handoff_attachment = session.get(handoff_tab)
 ok(handoff_attachment and handoff_attachment.storage_scope == scope.key,
@@ -367,9 +367,9 @@ assert(browser.dispatch(scope, {
 }))
 
 -- A second review of the same scope receives another dock on the same buffers.
-vim.cmd("DiffNotes open")
+vim.cmd("HunkNotes open")
 local second_tab = vim.api.nvim_get_current_tabpage()
-vim.cmd("DiffNotes")
+vim.cmd("HunkNotes")
 local second_opened = assert(browser.snapshot(scope))
 ok(second_opened.list_buf == home_buf and #second_opened.state.docks == 2,
   "two real review tabs share one browser and list buffer")
@@ -403,7 +403,7 @@ for _, dock in ipairs(churned.docks) do
     churned_dock = dock
   end
 end
-require("diffnotes.hooks").on_queue_changed({
+require("hunknotes.hooks").on_queue_changed({
   tabpage = handoff_tab,
   id = handoff_attachment.engine_session_id,
 })
@@ -487,8 +487,8 @@ ok(preserved.state.lifecycle == "open" and #preserved.state.docks == 0
   and not preserved.state.home_visible,
   "review close preserves notes, scope, generation, buffers, and unsaved draft")
 
-vim.cmd("DiffNotes open")
-vim.cmd("DiffNotes")
+vim.cmd("HunkNotes open")
+vim.cmd("HunkNotes")
 local reopened_dock = assert(browser.snapshot(scope))
 ok(reopened_dock.list_buf == home_buf and reopened_dock.compose_buf == home.compose_buf
   and reopened_dock.state.draft.body == "live unsaved\ndraft body"

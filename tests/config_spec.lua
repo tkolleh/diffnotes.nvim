@@ -1,6 +1,6 @@
-local config = require("diffnotes.config")
+local config = require("hunknotes.config")
 
-describe("diffnotes.browser configuration", function()
+describe("hunknotes.browser configuration", function()
   -- obligation: config-default.dock_enabled
   -- obligation: config-default.follow_enabled
   -- obligation: config-default.follow_debounce

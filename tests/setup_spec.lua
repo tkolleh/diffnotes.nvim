@@ -1,6 +1,6 @@
-describe("diffnotes setup", function()
+describe("hunknotes setup", function()
   local function group_count()
-    local ok, list = pcall(vim.api.nvim_get_autocmds, { group = "DiffNotes" })
+    local ok, list = pcall(vim.api.nvim_get_autocmds, { group = "HunkNotes" })
     if not ok then
       return 0
     end
@@ -8,7 +8,7 @@ describe("diffnotes setup", function()
   end
 
   it("loads as a table exposing setup()", function()
-    local mod = require("diffnotes")
+    local mod = require("hunknotes")
     assert.are.same("function", type(mod.setup))
   end)
 
@@ -17,7 +17,7 @@ describe("diffnotes setup", function()
   end)
 
   it("setup() is idempotent (no duplicate autocmds)", function()
-    local mod = require("diffnotes")
+    local mod = require("hunknotes")
     mod.setup({})
     local once = group_count()
     assert.is_true(once > 0)
@@ -26,9 +26,9 @@ describe("diffnotes setup", function()
     assert.are.same(once, group_count())
   end)
 
-  it("defines the DiffNotesMark highlight group", function()
-    require("diffnotes").setup({})
-    local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = "DiffNotesMark", link = false })
+  it("defines the HunkNotesMark highlight group", function()
+    require("hunknotes").setup({})
+    local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = "HunkNotesMark", link = false })
     assert.is_true(ok)
     assert.is_not_nil(hl)
   end)

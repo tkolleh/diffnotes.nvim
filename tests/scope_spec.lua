@@ -1,4 +1,4 @@
-local scope = require("diffnotes.scope")
+local scope = require("hunknotes.scope")
 
 local function temp_dir()
   local dir = vim.fn.tempname()
@@ -31,7 +31,7 @@ local function init_repo(dir, branch)
   end
 end
 
-describe("diffnotes.scope", function()
+describe("hunknotes.scope", function()
   describe("encode", function()
     it("encodes a slash to %2F", function()
       assert.are.same("feature%2Fa", scope.encode("feature/a"))

@@ -1,4 +1,4 @@
-local browser = require("diffnotes.browser")
+local browser = require("hunknotes.browser")
 local h = require("tests.browser_helpers")
 
 local FOLLOW = { follow = true, follow_debounce_ms = 150 }
@@ -8,7 +8,7 @@ local function copy(value)
   return vim.deepcopy(value)
 end
 
-describe("diffnotes.browser follow", function()
+describe("hunknotes.browser follow", function()
   local function docked_with_note()
     local scope = h.scope()
     local note = h.note(scope, "a", 100)

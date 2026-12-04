@@ -1,7 +1,7 @@
---- diffnotes.export — render notes to deterministic Markdown.
+--- hunknotes.export — render notes to deterministic Markdown.
 ---
 --- Pure value transformation: no editor UI, no database access, no I/O.
---- Requires only "diffnotes.model".
+--- Requires only "hunknotes.model".
 ---
 --- Notes are grouped by target.path and rendered in a deterministic total
 --- order:
@@ -11,7 +11,7 @@
 ---   3. position: line -> target.line, range -> target.first, file -> 0
 ---   4. id ascending (the final stable tie-breaker)
 
-local model = require("diffnotes.model")
+local model = require("hunknotes.model")
 
 local M = {}
 
