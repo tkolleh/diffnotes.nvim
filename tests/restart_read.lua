@@ -1,14 +1,14 @@
 -- restart_read.lua — read side of the restart check. Reads the project notes
--- written by restart_workflow.lua from DIFFNOTES_DATA_DIR and verifies both
+-- written by restart_workflow.lua from HUNKNOTES_DATA_DIR and verifies both
 -- branch-origin notes survived and are visible from a third branch label
 -- (origin never filters reads).
 
 local here = vim.fn.getcwd()
 vim.opt.rtp:prepend(here)
 
-local scope = os.getenv("DIFFNOTES_RESTART_SCOPE") or "feedfacebeef"
-local viewer_branch = os.getenv("DIFFNOTES_RESTART_BRANCH") or "viewer-branch"
-local storage = require("diffnotes.storage")
+local scope = os.getenv("HUNKNOTES_RESTART_SCOPE") or "feedfacebeef"
+local viewer_branch = os.getenv("HUNKNOTES_RESTART_BRANCH") or "viewer-branch"
+local storage = require("hunknotes.storage")
 
 -- The viewer sits on a branch that wrote neither note: reads are keyed by the
 -- project id alone, so both notes must still appear with their own origins.

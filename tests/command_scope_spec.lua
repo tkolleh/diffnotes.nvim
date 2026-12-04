@@ -1,9 +1,9 @@
-local commands = require("diffnotes.commands")
-local diff = require("diffnotes.diff")
-local scope_mod = require("diffnotes.scope")
-local session = require("diffnotes.session")
+local commands = require("hunknotes.commands")
+local diff = require("hunknotes.diff")
+local scope_mod = require("hunknotes.scope")
+local session = require("hunknotes.session")
 
-describe("diffnotes scoped review opening", function()
+describe("hunknotes scoped review opening", function()
   local original_available
   local original_open_worktree
   local original_git_root
@@ -55,7 +55,7 @@ describe("diffnotes scoped review opening", function()
     session.reset()
   end)
 
-  -- obligation: surface-exposure.DiffNotesCommands
+  -- obligation: surface-exposure.HunkNotesCommands
   it("stages the complete worktree scope before the engine opens", function()
     local staged
     diff.open_worktree = function()

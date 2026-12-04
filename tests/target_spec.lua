@@ -1,6 +1,6 @@
-local target = require("diffnotes.target")
+local target = require("hunknotes.target")
 
-describe("diffnotes.target", function()
+describe("hunknotes.target", function()
   describe("resolve_file", function()
     it("builds a file target for the left side", function()
       local t, err = target.resolve_file({ side = "left", left_path = "lua/foo.lua", right_path = "lua/bar.lua" })

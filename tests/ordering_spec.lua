@@ -1,4 +1,4 @@
-local ordering = require("diffnotes.ordering")
+local ordering = require("hunknotes.ordering")
 
 local function note(id, created_at, modified_at, resolved)
   return {
@@ -9,7 +9,7 @@ local function note(id, created_at, modified_at, resolved)
   }
 end
 
-describe("diffnotes.ordering", function()
+describe("hunknotes.ordering", function()
   it("orders recency descending and id ascending without sinking resolved notes", function()
     local older = note("b", 100)
     local tied_a = note("a", 200, nil, true)

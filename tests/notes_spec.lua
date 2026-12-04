@@ -1,10 +1,10 @@
-local notes = require("diffnotes.notes")
-local session = require("diffnotes.session")
-local store = require("diffnotes.store")
-local marks = require("diffnotes.marks")
-local model = require("diffnotes.model")
+local notes = require("hunknotes.notes")
+local session = require("hunknotes.session")
+local store = require("hunknotes.store")
+local marks = require("hunknotes.marks")
+local model = require("hunknotes.model")
 
-describe("diffnotes.notes", function()
+describe("hunknotes.notes", function()
   local left_buf, right_buf, panel_buf, snapshot
   local SCOPE = "test-scope"
 

@@ -1,11 +1,11 @@
-local browser = require("diffnotes.browser")
-local config = require("diffnotes.config")
+local browser = require("hunknotes.browser")
+local config = require("hunknotes.config")
 local h = require("tests.browser_helpers")
-local model = require("diffnotes.model")
-local notes = require("diffnotes.notes")
-local session = require("diffnotes.session")
-local storage = require("diffnotes.storage")
-local store = require("diffnotes.store")
+local model = require("hunknotes.model")
+local notes = require("hunknotes.notes")
+local session = require("hunknotes.session")
+local storage = require("hunknotes.storage")
+local store = require("hunknotes.store")
 
 local function invoke(buf, lhs)
   local callback = vim.api.nvim_buf_call(buf, function()
@@ -23,7 +23,7 @@ local function save_compose(opened, lines)
   vim.wait(20)
 end
 
-describe("diffnotes browser Stage 4 runtime", function()
+describe("hunknotes browser Stage 4 runtime", function()
   local scope
   local messages
 
@@ -32,7 +32,7 @@ describe("diffnotes browser Stage 4 runtime", function()
     session.reset()
     store.reset()
     config.merge({})
-    require("diffnotes").setup({})
+    require("hunknotes").setup({})
     scope = h.scope("stage4-runtime")
     messages = {}
   end)
@@ -89,7 +89,7 @@ describe("diffnotes browser Stage 4 runtime", function()
       end)
       assert.is_not_nil(mapping.lhs)
       assert.is_not_nil(mapping.callback)
-      assert.matches("DiffNotes: ", mapping.desc)
+      assert.matches("HunkNotes: ", mapping.desc)
     end
 
     vim.api.nvim_set_current_win(dock.list_win)
@@ -161,7 +161,7 @@ describe("diffnotes browser Stage 4 runtime", function()
     assert.is_not_nil(browser.snapshot(scope).state.draft)
     assert.are.same(existing.text, store.for_project(scope.key)[1].text)
     assert.is_true(vim.api.nvim_get_option_value("modified", { buf = opened.compose_buf }))
-    assert.are.same("diffnotes.browser: empty note", messages[#messages])
+    assert.are.same("hunknotes.browser: empty note", messages[#messages])
 
     save_compose(opened, { "new first", "new second" })
     local updated = store.for_project(scope.key)[1]

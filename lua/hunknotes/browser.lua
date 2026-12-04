@@ -1,4 +1,4 @@
---- diffnotes.browser — project-shared notes list and compose scratch buffers.
+--- hunknotes.browser — project-shared notes list and compose scratch buffers.
 ---
 --- The pure transition is the browser's actual event dispatch core. Neovim
 --- buffers, windows, namespaces, autocmds, and load callbacks live in a private
@@ -9,17 +9,17 @@
 --- dock/review tab of that project; review origin metadata stays on the scope
 --- value for note creation only, never for visibility.
 
-local compose = require("diffnotes.compose")
-local config_mod = require("diffnotes.config")
-local diff = require("diffnotes.diff")
-local keyhelp = require("diffnotes.util.keyhelp")
-local marks = require("diffnotes.marks")
-local model = require("diffnotes.model")
-local note_actions = require("diffnotes.notes")
-local ordering = require("diffnotes.ordering")
-local scope_mod = require("diffnotes.scope")
-local session = require("diffnotes.session")
-local store = require("diffnotes.store")
+local compose = require("hunknotes.compose")
+local config_mod = require("hunknotes.config")
+local diff = require("hunknotes.diff")
+local keyhelp = require("hunknotes.util.keyhelp")
+local marks = require("hunknotes.marks")
+local model = require("hunknotes.model")
+local note_actions = require("hunknotes.notes")
+local ordering = require("hunknotes.ordering")
+local scope_mod = require("hunknotes.scope")
+local session = require("hunknotes.session")
+local store = require("hunknotes.store")
 
 local M = {}
 
@@ -57,7 +57,7 @@ local function success(state, effects)
 end
 
 local function failure(message)
-  return nil, "diffnotes.browser: " .. message
+  return nil, "hunknotes.browser: " .. message
 end
 
 local function effect(kind, state, extra)
@@ -688,7 +688,7 @@ local function default_load(key, callback)
 end
 
 local function default_notify(message, level)
-  vim.notify("diffnotes: " .. tostring(message), level or vim.log.levels.ERROR)
+  vim.notify("hunknotes: " .. tostring(message), level or vim.log.levels.ERROR)
 end
 
 local function default_refresh_marks(key)
@@ -950,7 +950,7 @@ local function list_width(runtime)
 end
 
 local function build_list(state, width)
-  local lines = { "DiffNotes (" .. #state.ordered_notes .. ")" }
+  local lines = { "HunkNotes (" .. #state.ordered_notes .. ")" }
   local marks = {
     { row = 0, col = 0, end_col = #lines[1], hl_group = "Title" },
   }
@@ -962,7 +962,7 @@ local function build_list(state, width)
         row = index,
         col = 0,
         end_col = #text,
-        hl_group = "DiffNotesResolved",
+        hl_group = "HunkNotesResolved",
         priority = 200,
       }
     end
@@ -1558,8 +1558,8 @@ sync_detail = function(runtime)
   end
 
   if not valid_buf(runtime.detail_buf) then
-    runtime.detail_buf = make_buffer("diffnotes://" .. runtime.key .. "/"
-      .. tostring(runtime.state.generation) .. "/detail", false, "diffnotes-detail")
+    runtime.detail_buf = make_buffer("hunknotes://" .. runtime.key .. "/"
+      .. tostring(runtime.state.generation) .. "/detail", false, "hunknotes-detail")
     runtime.detail_mapped = false
   end
   vim.api.nvim_set_option_value("modifiable", true, { buf = runtime.detail_buf })
@@ -1596,11 +1596,11 @@ end
 local function ensure_buffers(runtime)
   if not valid_buf(runtime.list_buf) then
     local suffix = "/" .. tostring(runtime.state.generation)
-    runtime.list_buf = make_buffer("diffnotes://" .. runtime.key .. suffix .. "/list", false, "diffnotes-browser")
+    runtime.list_buf = make_buffer("hunknotes://" .. runtime.key .. suffix .. "/list", false, "hunknotes-browser")
   end
   if not valid_buf(runtime.compose_buf) then
     local suffix = "/" .. tostring(runtime.state.generation)
-    runtime.compose_buf = make_buffer("diffnotes://" .. runtime.key .. suffix .. "/compose", true, "diffnotes-compose")
+    runtime.compose_buf = make_buffer("hunknotes://" .. runtime.key .. suffix .. "/compose", true, "hunknotes-compose")
     -- acwrite makes :w dispatch BufWriteCmd instead of rejecting a nofile buffer.
     vim.api.nvim_set_option_value("buftype", "acwrite", { buf = runtime.compose_buf })
   end
@@ -1968,7 +1968,7 @@ end
 local function install_autocmds(runtime)
   local generation = runtime.state.generation
   local buf = runtime.list_buf
-  runtime.augroup = vim.api.nvim_create_augroup("DiffNotesBrowser" .. buf, { clear = true })
+  runtime.augroup = vim.api.nvim_create_augroup("HunkNotesBrowser" .. buf, { clear = true })
   compose.attach({
     buf = runtime.compose_buf,
     list_win = function()
@@ -2134,7 +2134,7 @@ function M.open(scope, notes, opts)
       follow_seq = 0,
       docks = {},
       disposed = false,
-      ns = vim.api.nvim_create_namespace("DiffNotesBrowser" .. key),
+      ns = vim.api.nvim_create_namespace("HunkNotesBrowser" .. key),
     }
     runtimes[key] = runtime
   end

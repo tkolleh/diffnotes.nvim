@@ -1,4 +1,4 @@
---- diffnotes.config — defaults and configuration.
+--- hunknotes.config — defaults and configuration.
 ---
 --- Provisional keymaps: the exact default keymaps are a deferred decision
 --- (project plan §7). They avoid DiffBandit's own keys (q, g?, gf, C, gzp, gzg,
@@ -11,7 +11,7 @@ M.defaults = {
     add = "<leader>da", -- add a line note (or a range note in visual mode)
     file = "<leader>df", -- add a file note
   },
-  highlight = "DiffNotesMark",
+  highlight = "HunkNotesMark",
   browser = {
     -- Dock reviews and follow only the actual focused dock list by default.
     dock = true,

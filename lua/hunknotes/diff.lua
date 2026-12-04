@@ -1,8 +1,8 @@
---- diffnotes.diff — thin adapter over the DiffBandit engine.
+--- hunknotes.diff — thin adapter over the DiffBandit engine.
 ---
 --- The ONLY module that requires "diffbandit". It reads curated DiffBandit
---- session snapshots and translates them into the fields diffnotes needs. It
---- holds no diffnotes state; every function is a pure translation of engine
+--- session snapshots and translates them into the fields hunknotes needs. It
+--- holds no hunknotes state; every function is a pure translation of engine
 --- data, and every getter returns nil (never raises) when the engine is absent.
 
 local M = {}

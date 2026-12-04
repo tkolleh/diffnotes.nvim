@@ -11,7 +11,7 @@ end
 local repo_root = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo_root)
 vim.opt.rtp:prepend(diffbandit_dir)
-vim.env.DIFFNOTES_DATA_DIR = vim.fn.tempname()
+vim.env.HUNKNOTES_DATA_DIR = vim.fn.tempname()
 
 local failed = 0
 local function ok(cond, msg)
@@ -71,14 +71,14 @@ git("-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "
 local b_sha = rev_short("HEAD")
 vim.fn.chdir(tmp)
 
-require("diffnotes").setup({})
-local diff = require("diffnotes.diff")
-local model = require("diffnotes.model")
-local notes = require("diffnotes.notes")
-local session = require("diffnotes.session")
-local scope_mod = require("diffnotes.scope")
-local storage = require("diffnotes.storage")
-local store = require("diffnotes.store")
+require("hunknotes").setup({})
+local diff = require("hunknotes.diff")
+local model = require("hunknotes.model")
+local notes = require("hunknotes.notes")
+local session = require("hunknotes.session")
+local scope_mod = require("hunknotes.scope")
+local storage = require("hunknotes.storage")
+local store = require("hunknotes.store")
 
 local function open_review(resolve_scope, open_fn)
   local root, rerr = scope_mod.git_root(vim.fn.getcwd())

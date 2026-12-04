@@ -1,7 +1,7 @@
-local browser = require("diffnotes.browser")
+local browser = require("hunknotes.browser")
 local h = require("tests.browser_helpers")
 
-describe("diffnotes.browser jump", function()
+describe("hunknotes.browser jump", function()
   -- obligation: rule-success.JumpingToNote
   it("requests a jump to the selected anchor and suppresses recursive follow", function()
     local scope = h.scope()

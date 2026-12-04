@@ -1,13 +1,13 @@
-local browser = require("diffnotes.browser")
-local config = require("diffnotes.config")
+local browser = require("hunknotes.browser")
+local config = require("hunknotes.config")
 local h = require("tests.browser_helpers")
-local model = require("diffnotes.model")
-local note_actions = require("diffnotes.notes")
-local session = require("diffnotes.session")
-local storage = require("diffnotes.storage")
-local store = require("diffnotes.store")
+local model = require("hunknotes.model")
+local note_actions = require("hunknotes.notes")
+local session = require("hunknotes.session")
+local storage = require("hunknotes.storage")
+local store = require("hunknotes.store")
 
-describe("diffnotes browser Stage 5 follow runtime", function()
+describe("hunknotes browser Stage 5 follow runtime", function()
   local scope
   local snapshots
   local opened

@@ -1,19 +1,19 @@
---- diffnotes.hooks — engine event handlers (attach / refresh / detach).
+--- hunknotes.hooks — engine event handlers (attach / refresh / detach).
 
-local browser = require("diffnotes.browser")
-local diff = require("diffnotes.diff")
-local session = require("diffnotes.session")
-local store = require("diffnotes.store")
-local marks = require("diffnotes.marks")
-local keymaps = require("diffnotes.keymaps")
-local config = require("diffnotes.config")
-local commands = require("diffnotes.commands")
-local scope_mod = require("diffnotes.scope")
+local browser = require("hunknotes.browser")
+local diff = require("hunknotes.diff")
+local session = require("hunknotes.session")
+local store = require("hunknotes.store")
+local marks = require("hunknotes.marks")
+local keymaps = require("hunknotes.keymaps")
+local config = require("hunknotes.config")
+local commands = require("hunknotes.commands")
+local scope_mod = require("hunknotes.scope")
 
 local M = {}
 
 --- Build the buffer-local mapping specs for a diff session. The right-hand
---- sides call the same command handlers as the `:DiffNotes` commands.
+--- sides call the same command handlers as the `:HunkNotes` commands.
 ---@return table[]
 local function keymap_specs()
   local k = config.get().keymaps
@@ -21,7 +21,7 @@ local function keymap_specs()
     {
       mode = "n",
       lhs = k.add,
-      desc = "DiffNotes: add note",
+      desc = "HunkNotes: add note",
       rhs = function()
         commands.add(nil)
       end,
@@ -29,7 +29,7 @@ local function keymap_specs()
     {
       mode = "v",
       lhs = k.add,
-      desc = "DiffNotes: add range note",
+      desc = "HunkNotes: add range note",
       rhs = function()
         local s = vim.fn.getpos("'<")
         local e = vim.fn.getpos("'>")
@@ -39,7 +39,7 @@ local function keymap_specs()
     {
       mode = "n",
       lhs = k.file,
-      desc = "DiffNotes: add file note",
+      desc = "HunkNotes: add file note",
       rhs = function()
         commands.file()
       end,
@@ -60,7 +60,7 @@ local function detach(tabpage)
   if attachment and attachment.scope then
     local _, err = browser.review_closed(attachment.scope, tabpage)
     if err then
-      vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
+      vim.notify("hunknotes: " .. tostring(err), vim.log.levels.ERROR)
     end
   end
   keymaps.clear(tabpage)
@@ -81,13 +81,13 @@ function M.on_session_open(snapshot)
   local scope = session.take_pending_scope()
   if scope == nil then
     if not snapshot.git_root then
-      vim.notify("diffnotes: not a git repository", vim.log.levels.ERROR)
+      vim.notify("hunknotes: not a git repository", vim.log.levels.ERROR)
       return
     end
     local err
     scope, err = scope_mod.resolve(snapshot.git_root)
     if scope == nil then
-      vim.notify("diffnotes: " .. (err or "failed to resolve note scope"), vim.log.levels.ERROR)
+      vim.notify("hunknotes: " .. (err or "failed to resolve note scope"), vim.log.levels.ERROR)
       return
     end
   end
@@ -99,7 +99,7 @@ function M.on_session_open(snapshot)
   local att = session.get(tabpage)
   local loaded, lerr = store.load(att.storage_scope)
   if loaded == nil then
-    vim.notify("diffnotes: " .. (lerr or "failed to load notes"), vim.log.levels.ERROR)
+    vim.notify("hunknotes: " .. (lerr or "failed to load notes"), vim.log.levels.ERROR)
   end
   keymaps.setup(tabpage, snapshot, keymap_specs())
   refresh(tabpage, snapshot)
@@ -120,7 +120,7 @@ function M.on_session_open(snapshot)
     })
     session.take_pending_handoff()
     if not docked then
-      vim.notify("diffnotes: " .. tostring(dock_err), vim.log.levels.ERROR)
+      vim.notify("hunknotes: " .. tostring(dock_err), vim.log.levels.ERROR)
     end
   end
 end
@@ -147,7 +147,7 @@ local function rerender(data)
       session_generation = attachment.generation,
     })
     if err then
-      vim.notify("diffnotes: " .. tostring(err), vim.log.levels.ERROR)
+      vim.notify("hunknotes: " .. tostring(err), vim.log.levels.ERROR)
     end
   end
 end

@@ -16,10 +16,10 @@ vim.fn.mkdir(data_dir, "p")
 -- A realistic 12-hex project id: project keys are what persist across
 -- processes, not branch or commit identities.
 local scope = "feedfacebeef"
-vim.env.DIFFNOTES_DATA_DIR = data_dir
+vim.env.HUNKNOTES_DATA_DIR = data_dir
 
-local store = require("diffnotes.store")
-local model = require("diffnotes.model")
+local store = require("hunknotes.store")
+local model = require("hunknotes.model")
 
 local main_note = {
   id = "fixed-id",
@@ -81,9 +81,9 @@ end
 -- A fresh Neovim process reads the project back from a THIRD branch label;
 -- origin metadata must not filter what the viewer sees.
 local env = vim.fn.environ()
-env.DIFFNOTES_DATA_DIR = data_dir
-env.DIFFNOTES_RESTART_SCOPE = scope
-env.DIFFNOTES_RESTART_BRANCH = "viewer-branch"
+env.HUNKNOTES_DATA_DIR = data_dir
+env.HUNKNOTES_RESTART_SCOPE = scope
+env.HUNKNOTES_RESTART_BRANCH = "viewer-branch"
 local obj = vim.system({ "nvim", "--headless", "-u", "NONE", "-i", "NONE",
   "-l", here .. "/tests/restart_read.lua" }, { env = env, text = true })
 local res = obj:wait(30000)

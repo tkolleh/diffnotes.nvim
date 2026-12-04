@@ -1,6 +1,6 @@
-local store = require("diffnotes.store")
-local storage = require("diffnotes.storage")
-local model = require("diffnotes.model")
+local store = require("hunknotes.store")
+local storage = require("hunknotes.storage")
+local model = require("hunknotes.model")
 
 local function ids(notes)
   return vim.tbl_map(function(note)
@@ -8,7 +8,7 @@ local function ids(notes)
   end, notes)
 end
 
-describe("diffnotes.store", function()
+describe("hunknotes.store", function()
   local original_insert
   local original_select_all
   local original_update

@@ -1,13 +1,13 @@
-local browser = require("diffnotes.browser")
-local commands = require("diffnotes.commands")
-local diff = require("diffnotes.diff")
+local browser = require("hunknotes.browser")
+local commands = require("hunknotes.commands")
+local diff = require("hunknotes.diff")
 local h = require("tests.browser_helpers")
-local hooks = require("diffnotes.hooks")
-local scope_mod = require("diffnotes.scope")
-local session = require("diffnotes.session")
-local store = require("diffnotes.store")
+local hooks = require("hunknotes.hooks")
+local scope_mod = require("hunknotes.scope")
+local session = require("hunknotes.session")
+local store = require("hunknotes.store")
 
-describe("diffnotes browser review opener handoff", function()
+describe("hunknotes browser review opener handoff", function()
   local scope
   local opened
   local snapshots
@@ -60,8 +60,8 @@ describe("diffnotes browser review opener handoff", function()
         notifications[#notifications + 1] = message
       end,
     }))
-    vim.g.loaded_diffnotes = nil
-    vim.cmd("runtime plugin/diffnotes.lua")
+    vim.g.loaded_hunknotes = nil
+    vim.cmd("runtime plugin/hunknotes.lua")
     package.loaded["diffbandit"] = {
       get_session = function(tab)
         return snapshots[tab or vim.api.nvim_get_current_tabpage()]
@@ -97,14 +97,14 @@ describe("diffnotes browser review opener handoff", function()
     session.reset()
     store.reset()
     package.loaded["diffbandit"] = nil
-    pcall(vim.api.nvim_del_user_command, "DiffNotes")
-    vim.g.loaded_diffnotes = nil
+    pcall(vim.api.nvim_del_user_command, "HunkNotes")
+    vim.g.loaded_hunknotes = nil
     vim.cmd("silent! tabonly")
   end)
 
-  it("hands off through explicit :DiffNotes open and clears the one-shot token", function()
+  it("hands off through explicit :HunkNotes open and clears the one-shot token", function()
     diff.open_worktree = open_engine_session
-    vim.cmd("DiffNotes open")
+    vim.cmd("HunkNotes open")
 
     local current = browser.snapshot(scope)
     assert.is_false(current.state.home_visible)
@@ -114,9 +114,9 @@ describe("diffnotes browser review opener handoff", function()
     assert.is_nil(session.get_pending_handoff())
   end)
 
-  it("creates a standalone home through bare :DiffNotes outside a review", function()
+  it("creates a standalone home through bare :HunkNotes outside a review", function()
     browser.reset()
-    vim.cmd("DiffNotes")
+    vim.cmd("HunkNotes")
 
     local current = browser.snapshot(scope)
     assert.is_not_nil(current)
@@ -126,9 +126,9 @@ describe("diffnotes browser review opener handoff", function()
     assert.is_nil(session.get(vim.api.nvim_get_current_tabpage()))
   end)
 
-  it("docks through bare :DiffNotes while preserving an existing home", function()
+  it("docks through bare :HunkNotes while preserving an existing home", function()
     local review = open_engine_session()
-    vim.cmd("DiffNotes")
+    vim.cmd("HunkNotes")
 
     local current = browser.snapshot(scope)
     assert.is_true(current.state.home_visible)
@@ -140,7 +140,7 @@ describe("diffnotes browser review opener handoff", function()
   it("transfers a reopened home into a dock when no home was previously visible", function()
     browser.close(scope)
     local review = open_engine_session()
-    vim.cmd("DiffNotes")
+    vim.cmd("HunkNotes")
 
     local current = browser.snapshot(scope)
     assert.is_false(current.state.home_visible)

@@ -1,12 +1,12 @@
---- diffnotes.storage — DuckDB repository.
+--- hunknotes.storage — DuckDB repository.
 ---
 --- Resolves the DB path for a project id, bootstraps schema v3, and maps notes
 --- to and from rows. One database per Git project: <project_id>.db. Only this
---- module and diffnotes.duckdb touch DuckDB. SQL NULL is decoded back to
+--- module and hunknotes.duckdb touch DuckDB. SQL NULL is decoded back to
 --- absence (nil), never a sentinel value.
 
-local duckdb = require("diffnotes.duckdb")
-local model = require("diffnotes.model")
+local duckdb = require("hunknotes.duckdb")
+local model = require("hunknotes.model")
 
 local M = {}
 
@@ -178,10 +178,55 @@ local CREATE_V3 = table.concat({
   "ON CONFLICT (key) DO UPDATE SET value = excluded.value;",
 }, "\n")
 
---- Base directory for DiffNotes databases. Tests override via DIFFNOTES_DATA_DIR.
+--- One-time legacy data-directory migration ---------------------------------
+---
+--- The plugin's data dir moved from diffnotes/ to hunknotes/. When the env
+--- override is NOT set (tests always set it) and the legacy diffnotes/ dir
+--- exists while hunknotes/ does not, ask the author once per Neovim session
+--- (default No) whether to move the legacy dir. Confirmation renames the
+--- directory and notifies success only after the rename reports success; a
+--- failure is reported at ERROR level, is never described as a successful
+--- migration, and the (empty) hunknotes dir is used instead. Decline leaves
+--- the legacy dir untouched and never prompts again this session. Nothing
+--- outside the two directories is touched.
+local legacy_dir_migration_attempted = false
+
+local function migrate_legacy_data_dir()
+  if vim.env.HUNKNOTES_DATA_DIR ~= nil then
+    return
+  end
+  if legacy_dir_migration_attempted then
+    return
+  end
+  legacy_dir_migration_attempted = true
+  local data = vim.fn.stdpath("data")
+  local legacy = data .. "/diffnotes"
+  local target = data .. "/hunknotes"
+  if vim.fn.isdirectory(legacy) ~= 1 or vim.fn.isdirectory(target) == 1 then
+    return
+  end
+  local choice = vim.fn.confirm(
+    "The old diffnotes data directory was found. Move it to the hunknotes data directory?",
+    "&No\n&Yes", 1)
+  if choice ~= 2 then
+    return
+  end
+  local renamed = vim.fn.rename(legacy, target)
+  if renamed == 0 then
+    vim.notify("hunknotes: moved the diffnotes data directory to hunknotes", vim.log.levels.INFO)
+    return
+  end
+  vim.notify(
+    "hunknotes: failed to move the diffnotes data directory to hunknotes (rename returned "
+      .. tostring(renamed) .. ")",
+    vim.log.levels.ERROR)
+end
+
+--- Base directory for HunkNotes databases. Tests override via HUNKNOTES_DATA_DIR.
 ---@return string
 function M.base_dir()
-  return vim.env.DIFFNOTES_DATA_DIR or (vim.fn.stdpath("data") .. "/diffnotes")
+  migrate_legacy_data_dir()
+  return vim.env.HUNKNOTES_DATA_DIR or (vim.fn.stdpath("data") .. "/hunknotes")
 end
 
 --- DB file path for a project id.

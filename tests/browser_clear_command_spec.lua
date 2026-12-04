@@ -1,12 +1,12 @@
-local browser = require("diffnotes.browser")
-local config = require("diffnotes.config")
+local browser = require("hunknotes.browser")
+local config = require("hunknotes.config")
 local h = require("tests.browser_helpers")
-local marks = require("diffnotes.marks")
-local session = require("diffnotes.session")
-local storage = require("diffnotes.storage")
-local store = require("diffnotes.store")
+local marks = require("hunknotes.marks")
+local session = require("hunknotes.session")
+local storage = require("hunknotes.storage")
+local store = require("hunknotes.store")
 
-describe("diffnotes clear command browser integration", function()
+describe("hunknotes clear command browser integration", function()
   local scope
   local note
   local opened
@@ -45,8 +45,8 @@ describe("diffnotes clear command browser integration", function()
     marks.refresh = function(tabpage)
       refreshed_tabs[#refreshed_tabs + 1] = tabpage
     end
-    vim.g.loaded_diffnotes = nil
-    vim.cmd("runtime plugin/diffnotes.lua")
+    vim.g.loaded_hunknotes = nil
+    vim.cmd("runtime plugin/hunknotes.lua")
   end)
 
   after_each(function()
@@ -57,8 +57,8 @@ describe("diffnotes clear command browser integration", function()
     vim.fn.confirm = original_confirm
     vim.notify = original_notify
     marks.refresh = original_refresh
-    pcall(vim.api.nvim_del_user_command, "DiffNotes")
-    vim.g.loaded_diffnotes = nil
+    pcall(vim.api.nvim_del_user_command, "HunkNotes")
+    vim.g.loaded_hunknotes = nil
   end)
 
   local function open_browser(opts)
@@ -74,7 +74,7 @@ describe("diffnotes clear command browser integration", function()
 
   it("asks a project-wide confirm (default No) before any durable reset", function()
     opened = open_browser()
-    vim.cmd("DiffNotes clear")
+    vim.cmd("HunkNotes clear")
 
     assert.are.same(1, #prompts)
     assert.is_not_nil(prompts[1].message:find("every branch and commit", 1, true))
@@ -89,7 +89,7 @@ describe("diffnotes clear command browser integration", function()
         refreshes = refreshes + 1
       end,
     })
-    vim.cmd("DiffNotes clear")
+    vim.cmd("HunkNotes clear")
 
     assert.are.same(0, store.count(scope.key))
     assert.is_false(storage.exists(scope.key))
@@ -109,7 +109,7 @@ describe("diffnotes clear command browser integration", function()
         refreshes = refreshes + 1
       end,
     })
-    vim.cmd("DiffNotes clear")
+    vim.cmd("HunkNotes clear")
 
     assert.are.same(1, store.count(scope.key))
     assert.is_true(storage.exists(scope.key))
@@ -120,7 +120,7 @@ describe("diffnotes clear command browser integration", function()
   end)
 
   it("clears without an open browser and refreshes project marks after the durable reset", function()
-    vim.cmd("DiffNotes clear")
+    vim.cmd("HunkNotes clear")
 
     assert.are.same(0, store.count(scope.key))
     assert.is_false(storage.exists(scope.key))
@@ -135,7 +135,7 @@ describe("diffnotes clear command browser integration", function()
       return 1
     end
     opened = open_browser()
-    vim.cmd("DiffNotes clear")
+    vim.cmd("HunkNotes clear")
 
     assert.are.same(1, store.count(scope.key))
     assert.is_true(storage.exists(scope.key))
@@ -158,7 +158,7 @@ describe("diffnotes clear command browser integration", function()
     opened = open_browser()
     assert.are.same(3, #browser.snapshot(scope).state.ordered_notes)
 
-    vim.cmd("DiffNotes clear")
+    vim.cmd("HunkNotes clear")
 
     -- One project-wide reset removes notes from both origins, durably and
     -- visibly, without regard to which branch is being viewed.

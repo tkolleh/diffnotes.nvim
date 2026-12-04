@@ -1,6 +1,6 @@
-local compose = require("diffnotes.compose")
+local compose = require("hunknotes.compose")
 
-describe("diffnotes.compose buffer adapter", function()
+describe("hunknotes.compose buffer adapter", function()
   it("roundtrips multiline and trailing-newline bodies", function()
     local buf = vim.api.nvim_create_buf(false, true)
     for _, body in ipairs({ "", "first\nsecond", "first\nsecond\n" }) do

@@ -1,6 +1,6 @@
-local keymaps = require("diffnotes.keymaps")
+local keymaps = require("hunknotes.keymaps")
 
-describe("diffnotes.keymaps", function()
+describe("hunknotes.keymaps", function()
   local buf
 
   before_each(function()
@@ -16,19 +16,19 @@ describe("diffnotes.keymaps", function()
 
   it("sets buffer-local mappings on content buffers", function()
     keymaps.setup(1, { left_buf = buf, right_buf = buf }, {
-      { mode = "n", lhs = "<leader>da", desc = "DiffNotes: add note", rhs = function() end },
+      { mode = "n", lhs = "<leader>da", desc = "HunkNotes: add note", rhs = function() end },
     })
     local m = buf_map("n", "<leader>da")
     assert.is_not_nil(m.lhs)
-    assert.are.same("DiffNotes: add note", m.desc)
+    assert.are.same("HunkNotes: add note", m.desc)
   end)
 
   it("restores a displaced mapping on clear", function()
     vim.api.nvim_buf_set_keymap(buf, "n", "ga", ":echo 'displaced'<CR>", { noremap = true })
     keymaps.setup(1, { left_buf = buf }, {
-      { mode = "n", lhs = "ga", desc = "DiffNotes: add note", rhs = function() end },
+      { mode = "n", lhs = "ga", desc = "HunkNotes: add note", rhs = function() end },
     })
-    assert.are.same("DiffNotes: add note", buf_map("n", "ga").desc)
+    assert.are.same("HunkNotes: add note", buf_map("n", "ga").desc)
 
     keymaps.clear(1)
     local restored = buf_map("n", "ga")
@@ -38,7 +38,7 @@ describe("diffnotes.keymaps", function()
 
   it("removes its mapping and leaves no trace when nothing was displaced", function()
     keymaps.setup(1, { left_buf = buf }, {
-      { mode = "n", lhs = "<leader>da", desc = "DiffNotes: add note", rhs = function() end },
+      { mode = "n", lhs = "<leader>da", desc = "HunkNotes: add note", rhs = function() end },
     })
     keymaps.clear(1)
     assert.is_nil(buf_map("n", "<leader>da").lhs)

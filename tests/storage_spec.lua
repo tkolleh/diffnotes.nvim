@@ -1,8 +1,8 @@
-local storage = require("diffnotes.storage")
-local model = require("diffnotes.model")
-local duckdb = require("diffnotes.duckdb")
+local storage = require("hunknotes.storage")
+local model = require("hunknotes.model")
+local duckdb = require("hunknotes.duckdb")
 
-describe("diffnotes.storage", function()
+describe("hunknotes.storage", function()
   local original_exec
   local original_query
 
@@ -166,8 +166,8 @@ describe("diffnotes.storage", function()
 
   it("uses readonly SELECTs for existing schema checks and note reads", function()
     assert.is_true(storage.insert("aaaaaaaaaaaa", note("1", "line", "left", 2)))
-    package.loaded["diffnotes.storage"] = nil
-    storage = require("diffnotes.storage") -- fresh process: empty schema memo
+    package.loaded["hunknotes.storage"] = nil
+    storage = require("hunknotes.storage") -- fresh process: empty schema memo
 
     local readonly = {}
     duckdb.query = function(path, sql, opts)
@@ -183,8 +183,8 @@ describe("diffnotes.storage", function()
     storage.insert("aaaaaaaaaaaa", note("1", "line", "left", 2))
     -- Simulate a future schema version.
     duckdb.exec(storage.path_for("aaaaaaaaaaaa"), "UPDATE meta SET value = '99' WHERE key = 'schema_version'")
-    package.loaded["diffnotes.storage"] = nil
-    storage = require("diffnotes.storage") -- fresh process must validate the existing file
+    package.loaded["hunknotes.storage"] = nil
+    storage = require("hunknotes.storage") -- fresh process must validate the existing file
 
     local ok, err = storage.insert("aaaaaaaaaaaa", note("2", "line", "left", 3))
     assert.is_nil(ok)

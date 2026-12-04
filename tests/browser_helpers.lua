@@ -1,5 +1,5 @@
-local model = require("diffnotes.model")
-local browser = require("diffnotes.browser")
+local model = require("hunknotes.model")
+local browser = require("hunknotes.browser")
 
 local H = {}
 

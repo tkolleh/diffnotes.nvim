@@ -1,7 +1,7 @@
-local browser = require("diffnotes.browser")
+local browser = require("hunknotes.browser")
 local h = require("tests.browser_helpers")
 
-describe("diffnotes.browser presentation", function()
+describe("hunknotes.browser presentation", function()
   -- obligation: contract-signature.NoteListPresentation.order_notes
   it("orders by recency descending and id ascending without sinking resolved notes", function()
     local scope = h.scope()
@@ -22,8 +22,8 @@ describe("diffnotes.browser presentation", function()
     local scope = h.scope()
     local line = h.note(scope, "line", 100)
     line.text = "a very long comment that cannot fit"
-    local range = h.note(scope, "range", 100, require("diffnotes.model").target_range("a.lua", "right", 3, 8))
-    local file = h.note(scope, "file", 100, require("diffnotes.model").target_file("a.lua"))
+    local range = h.note(scope, "range", 100, require("hunknotes.model").target_range("a.lua", "right", 3, 8))
+    local file = h.note(scope, "file", 100, require("hunknotes.model").target_file("a.lua"))
 
     assert.are.same("4 (3fe8d1w): a very lo...", browser.row_text(line, 25))
     assert.are.same("3-8 (3fe8d1w): note range", browser.row_text(range, 80))
@@ -39,10 +39,10 @@ describe("diffnotes.browser presentation", function()
     note.commit_oid = nil
 
     assert.are.same("4 (?): note line", browser.row_text(note, 80))
-    local range = h.note(scope, "range", 100, require("diffnotes.model").target_range("a.lua", "right", 3, 8))
+    local range = h.note(scope, "range", 100, require("hunknotes.model").target_range("a.lua", "right", 3, 8))
     range.commit_sha = nil
     assert.are.same("3-8 (?): note range", browser.row_text(range, 80))
-    local file = h.note(scope, "file", 100, require("diffnotes.model").target_file("a.lua"))
+    local file = h.note(scope, "file", 100, require("hunknotes.model").target_file("a.lua"))
     file.commit_sha = nil
     assert.are.same("- (?): note file", browser.row_text(file, 80))
   end)
@@ -66,7 +66,7 @@ describe("diffnotes.browser presentation", function()
   end)
 end)
 
-describe("diffnotes.browser opening and loading", function()
+describe("hunknotes.browser opening and loading", function()
   -- obligation: rule-success.OpeningNotesBrowser
   -- obligation: rule-entity-creation.OpeningNotesBrowser.1
   -- obligation: rule-failure.ReopeningNotesBrowser.1
@@ -201,7 +201,7 @@ describe("diffnotes.browser opening and loading", function()
   end)
 end)
 
-describe("diffnotes.browser detail and help", function()
+describe("hunknotes.browser detail and help", function()
   -- obligation: rule-success.TogglingNoteDetail
   -- obligation: rule-failure.TogglingNoteDetail.1
   it("toggles detail only while open", function()
@@ -226,7 +226,7 @@ describe("diffnotes.browser detail and help", function()
   end)
 end)
 
-describe("diffnotes.browser disposal and scope reset", function()
+describe("hunknotes.browser disposal and scope reset", function()
   -- obligation: rule-failure.ClosingNotesBrowser.1
   -- obligation: rule-failure.DisposingNotesBrowser.1
   it("makes close and direct disposal idempotently reject an already-closed browser", function()

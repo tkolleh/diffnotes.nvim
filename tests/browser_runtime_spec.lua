@@ -1,7 +1,7 @@
-local browser = require("diffnotes.browser")
-local config = require("diffnotes.config")
+local browser = require("hunknotes.browser")
+local config = require("hunknotes.config")
 local h = require("tests.browser_helpers")
-local keyhelp = require("diffnotes.util.keyhelp")
+local keyhelp = require("hunknotes.util.keyhelp")
 
 local function immediate_loader(notes, on_load)
   return function(_, callback)
@@ -31,14 +31,14 @@ local function find_extmark(buf, ns, row, group)
   return nil
 end
 
-describe("diffnotes.browser Neovim runtime", function()
+describe("hunknotes.browser Neovim runtime", function()
   local scope
 
   before_each(function()
     browser.reset()
     keyhelp.close()
     config.merge({})
-    require("diffnotes").setup({})
+    require("hunknotes").setup({})
     scope = h.scope("runtime-scope")
   end)
 
@@ -63,7 +63,7 @@ describe("diffnotes.browser Neovim runtime", function()
     assert.are.same({ "" }, vim.api.nvim_buf_get_lines(opened.compose_buf, 0, -1, false))
 
     local lines = vim.api.nvim_buf_get_lines(opened.list_buf, 0, -1, false)
-    assert.are.same("DiffNotes (2)", lines[1])
+    assert.are.same("HunkNotes (2)", lines[1])
     local width = vim.api.nvim_win_get_width(opened.list_win)
     assert.are.same(browser.row_text(newer, width), lines[2])
     assert.are.same(browser.row_text(older, width), lines[3])
@@ -160,18 +160,18 @@ describe("diffnotes.browser Neovim runtime", function()
     assert.is_not_nil(lines[4]:find("(?)", 1, true))
   end)
 
-  it("paints resolved rows with byte-correct DiffNotesResolved extmarks", function()
+  it("paints resolved rows with byte-correct HunkNotesResolved extmarks", function()
     local note = h.note(scope, "resolved", 100)
     note.text = "é🙂 resolved"
     note.resolved = true
     local opened = open_with_notes(scope, { note })
     local lines = vim.api.nvim_buf_get_lines(opened.list_buf, 0, -1, false)
-    local mark = find_extmark(opened.list_buf, opened.ns, 1, "DiffNotesResolved")
+    local mark = find_extmark(opened.list_buf, opened.ns, 1, "HunkNotesResolved")
 
     assert.is_not_nil(mark)
     assert.are.same(0, mark[3])
     assert.are.same(#lines[2], mark[4].end_col)
-    local hl = vim.api.nvim_get_hl(0, { name = "DiffNotesResolved", link = false })
+    local hl = vim.api.nvim_get_hl(0, { name = "HunkNotesResolved", link = false })
     assert.is_true(hl.strikethrough)
   end)
 

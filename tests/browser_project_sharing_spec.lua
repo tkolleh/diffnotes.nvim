@@ -3,14 +3,14 @@
 -- Two review origins (branches) of one project share one browser runtime, one
 -- store cache, and one database; rows render each note's own origin sha, never
 -- the viewer's. A different project keeps an independent runtime and notes.
--- Storage runs against a temporary DIFFNOTES_DATA_DIR.
+-- Storage runs against a temporary HUNKNOTES_DATA_DIR.
 
-local browser = require("diffnotes.browser")
+local browser = require("hunknotes.browser")
 local h = require("tests.browser_helpers")
-local notes = require("diffnotes.notes")
-local session = require("diffnotes.session")
-local storage = require("diffnotes.storage")
-local store = require("diffnotes.store")
+local notes = require("hunknotes.notes")
+local session = require("hunknotes.session")
+local storage = require("hunknotes.storage")
+local store = require("hunknotes.store")
 
 local key = "aabbccddeeff"
 
@@ -26,20 +26,20 @@ local function feature_scope()
   return scope
 end
 
-describe("diffnotes project-shared browser runtime", function()
+describe("hunknotes project-shared browser runtime", function()
   before_each(function()
     browser.reset()
     session.reset()
     store.reset()
-    vim.env.DIFFNOTES_DATA_DIR = vim.fn.tempname()
-    vim.fn.mkdir(vim.env.DIFFNOTES_DATA_DIR, "p")
+    vim.env.HUNKNOTES_DATA_DIR = vim.fn.tempname()
+    vim.fn.mkdir(vim.env.HUNKNOTES_DATA_DIR, "p")
   end)
 
   after_each(function()
     browser.reset()
     session.reset()
     store.reset()
-    vim.env.DIFFNOTES_DATA_DIR = nil
+    vim.env.HUNKNOTES_DATA_DIR = nil
   end)
 
   -- obligation: invariant.OneBrowserPerProject
@@ -115,7 +115,7 @@ describe("diffnotes project-shared browser runtime", function()
     -- event carries none.
     local draft_result = browser.transition(state, {
       kind = "compose_at_cursor",
-      target = require("diffnotes.model").target_line("a.lua", "left", 4),
+      target = require("hunknotes.model").target_line("a.lua", "left", 4),
     })
     assert.is_not_nil(draft_result)
     local saved = browser.transition(draft_result.state, {
@@ -155,7 +155,7 @@ describe("diffnotes project-shared browser runtime", function()
     vim.api.nvim_win_set_cursor(docks[1].list_win, { 2, 0 })
     assert(browser.dispatch(main, {
       kind = "compose_at_cursor",
-      target = require("diffnotes.model").target_line("a.lua", "left", 4),
+      target = require("hunknotes.model").target_line("a.lua", "left", 4),
     }))
     -- Compose focuses the dock's own compose window, not the home one.
     local docked = browser.snapshot(main).docks[1]
@@ -187,7 +187,7 @@ describe("diffnotes project-shared browser runtime", function()
     vim.api.nvim_win_set_cursor(opened.list_win, { 1, 0 })
     assert(browser.dispatch(main, {
       kind = "compose_at_cursor",
-      target = require("diffnotes.model").target_line("a.lua", "left", 4),
+      target = require("hunknotes.model").target_line("a.lua", "left", 4),
     }))
     vim.api.nvim_set_current_win(opened.compose_win)
     vim.api.nvim_buf_set_lines(opened.compose_buf, 0, -1, false, { "home add" })

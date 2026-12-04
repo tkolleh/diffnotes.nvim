@@ -1,4 +1,4 @@
-local scope = require("diffnotes.scope")
+local scope = require("hunknotes.scope")
 
 local function temp_dir()
   local dir = vim.fn.tempname()
@@ -31,7 +31,7 @@ local function init_repo(dir, branch)
   end
 end
 
-describe("diffnotes.scope origin metadata", function()
+describe("hunknotes.scope origin metadata", function()
   it("exposes complete origin metadata for branch and detached reviews", function()
     local dir = temp_dir()
     init_repo(dir, "main")

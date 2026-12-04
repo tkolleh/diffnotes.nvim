@@ -12,14 +12,14 @@
 --   obligation: rule-success.DeletingConfirmedNote
 --   obligation: rule-success.TogglingNoteResolved
 
-local browser = require("diffnotes.browser")
-local config = require("diffnotes.config")
+local browser = require("hunknotes.browser")
+local config = require("hunknotes.config")
 local h = require("tests.browser_helpers")
-local model = require("diffnotes.model")
-local session = require("diffnotes.session")
-local store = require("diffnotes.store")
+local model = require("hunknotes.model")
+local session = require("hunknotes.session")
+local store = require("hunknotes.store")
 
-describe("diffnotes cross-origin compose across review tabs", function()
+describe("hunknotes cross-origin compose across review tabs", function()
   local main
   local feature
   local snapshots

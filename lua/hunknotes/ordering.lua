@@ -1,4 +1,4 @@
---- diffnotes.ordering — deterministic note recency ordering.
+--- hunknotes.ordering — deterministic note recency ordering.
 ---
 --- Pure presentation/domain helper shared by the cache and browser. Resolved
 --- state never participates: order is modified_at ?? created_at descending,

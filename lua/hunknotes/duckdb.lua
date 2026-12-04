@@ -1,4 +1,4 @@
---- diffnotes.duckdb — short-lived DuckDB CLI subprocess helper.
+--- hunknotes.duckdb — short-lived DuckDB CLI subprocess helper.
 ---
 --- This is the ONLY module that invokes the `duckdb` CLI. There is no
 --- persistent connection and no FFI binding: every operation spawns one

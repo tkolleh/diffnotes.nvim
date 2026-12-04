@@ -1,6 +1,6 @@
-local model = require("diffnotes.model")
+local model = require("hunknotes.model")
 
-describe("diffnotes.model", function()
+describe("hunknotes.model", function()
   describe("target_file", function()
     it("builds a file target with no side or line", function()
       local t, err = model.target_file("lua/foo.lua")
